@@ -1,4 +1,4 @@
-# ziwei-casepack · 紫微命例包工具
+# ziwei-casepack · 紫微命例包工具（本地解析文墨天机 .mlk 与太阳紫微 .tyzw）
 
 [![CI](https://github.com/HQYEPanel/ziwei-casepack/actions/workflows/ci.yml/badge.svg)](https://github.com/HQYEPanel/ziwei-casepack/actions/workflows/ci.yml)
 [![在线试用](https://img.shields.io/badge/在线试用-GitHub%20Pages-2ea44f)](https://hqyepanel.github.io/ziwei-casepack/)

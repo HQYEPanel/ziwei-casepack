@@ -2,9 +2,9 @@
   "name": "ziwei-casepack",
   "version": "0.2.1",
   "private": true,
-  "description": "Parse Wenmo Tianji .mlk case libraries and Taiyang Ziwei .tyzw encrypted backups locally, export portable Ziwei case packs.",
+  "description": "Parse Wenmo Tianji .mlk case libraries and Taiyang Ziwei .tyzw encrypted backups locally, export portable Ziwei case packs (Suiyuan Ce / CSV / JSON / Markdown).",
   "license": "MIT",
-  "homepage": "https://github.com/HQYEPanel/ziwei-casepack#readme",
+  "homepage": "https://hqyepanel.github.io/ziwei-casepack/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/HQYEPanel/ziwei-casepack.git"
@@ -14,15 +14,24 @@
   },
   "keywords": [
     "ziwei",
+    "ziwei-casepack",
     "ziwei-doushu",
     "wenmo",
     "mlk",
     "casepack",
     "紫微斗数",
+    "紫微命例",
+    "命例包",
     "文墨天机",
+    "taiyang-ziwei",
     "taiyang",
     "tyzw",
-    "太阳紫微"
+    "太阳紫微",
+    "encrypted-backup",
+    "suiyuan-ce",
+    "随缘测",
+    "local-first",
+    "privacy"
   ],
   "scripts": {
     "build": "pnpm -r --if-present build",
