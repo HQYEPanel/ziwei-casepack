@@ -89,8 +89,8 @@ pnpm cli -- 太阳紫微命例-2026-12-27.tyzw --password-file pwd.txt -f markdo
 
 | 文件 | 说明 |
 |---|---|
-| `Ziwei Casepack_<版本>_x64-setup.exe` | NSIS 安装包，双击安装后从开始菜单启动 |
-| `Ziwei Casepack_<版本>_x64_en-US.msi` | MSI 安装包（企业分发 / 静默安装） |
+| `Ziwei.Casepack_<版本>_x64-setup.exe` | NSIS 安装包，双击安装后从开始菜单启动 |
+| `Ziwei.Casepack_<版本>_x64_en-US.msi` | MSI 安装包（企业分发 / 静默安装） |
 | `Ziwei-Casepack-<版本>-portable.exe` | 免安装单文件，双击即用（可放 U 盘） |
 
 桌面版权重与网页版完全一致，数据保存在本机 WebView2 用户目录的 `localStorage` 中，不联网、不需要安装 Node/浏览器插件。需要系统已安装 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 已安装，安装包也会在缺失时引导安装）。安装包目前**未做代码签名**，首次运行 Windows SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可。
@@ -105,7 +105,7 @@ pnpm --filter @ziwei-casepack/desktop dev         # 开发运行
 pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 ```
 
-> 状态说明：开发机（Windows）已装 WebView2，但缺少 `cargo` / `rustc` 与 MSVC Build Tools，本机未执行 `dev` / `bundle`；因此在 CI 的 `windows-latest` 上构建验证并发布。若需要在本机开发，请先安装 Rust + VS Build Tools 后按上面命令运行。
+> 状态说明：开发机（Windows）已装 WebView2，但缺少 `cargo` / `rustc` 与 MSVC Build Tools，本机不执行 `dev` / `bundle`；桌面版由 CI 的 `windows-latest` 构建（v0.3.0 首次构建成功，NSIS 安装包 2.25 MB、MSI 3.18 MB、免安装 exe 8.9 MB 已自动附加到 Release）。若需要在本机开发，请先安装 Rust + VS Build Tools 后按上面命令运行。
 
 ## 3. 随缘测命例包格式（`suiyuan-casepack` v1）
 
@@ -239,6 +239,7 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 - CLI：`wenmo-3cases.mlk` 输出 4 条命主（含 1 条 `ta=14` 自定义分组警告），`wenmo-2cases.mlk` 输出 1 条（跳过 1 行分组配置）；v0.2.1 修复了 `-o/--out`、`--password`、`--password-file`、`-f/--format` 位于参数末尾缺乏值时的静默处理，`--password-file` 按文档只取首行并去除 UTF-8 BOM。
 - 网页版无头浏览器 E2E：上传 `.mlk` → 列表显示 4 条 → 改姓名/标签/备注 → 小节模板编辑 → 切回自由模式 Markdown 完整 → 导出命例包/CSV/Markdown 内容校验通过 → 刷新页面后编辑仍在。`.tyzw` E2E（合成样本）：上传 → 弹出备份口令框 → 错误口令提示并重新弹窗 → 正确口令后列表显示 3 条 → 恢复条与笔记附件展示正确 → 导出命例包 `source.parser=taiyang-tyzw` → 刷新后仍可导出。
 - v0.3.0 分类显示 E2E（无头 Chromium，夹具 4 条：家人 2 / 朋友 1 / 其他 1，27/27 通过）：chips 计数与顺序、默认仅展开当前选中组、手动展开持久化 `collapsedGroups`、分类 chip 单选与再次点击回到「全部」、搜索自动展开折叠的匹配组且清空后恢复折叠、批量模式下组头全选、移动 1 条到「同学」后 chips/分组实时更新且目标组展开、点「撤销」恢复原分类与分组、详情页改分类实时移动卡片并保持选中、刷新后保留折叠状态并重置 chip 筛选、760px 窄屏正常渲染；页面无报错。旧版 `.mlk` / `.tyzw` E2E 回归通过。
+- v0.3.0 Windows 桌面版构建（2026-12-27）：GitHub Actions `windows-latest` 工作流成功，产出 `Ziwei.Casepack_0.3.0_x64-setup.exe`（2,253,767 字节）、`Ziwei.Casepack_0.3.0_x64_en-US.msi`（3,182,592 字节）、`Ziwei-Casepack-v0.3.0-portable.exe`（8,907,776 字节），已随构建自动附加到 Release `v0.3.0`；CI 与 Pages 工作流均成功，Pages 线上资源更新为 `index-BgBkahxM.js`。桌面 exe 尚未在本机实际运行验证（本机下载链路慢且无 Rust 工具链）。
 - 跨项目联调：独立工具生成的命例包交给随缘测 `parseImportFile` 解析，得到 `format=suiyuan-casepack`、4 条草稿，备注、总结、标签、生辰字段完整；`formatVersion=2` 被 `newerFormatVersion` 拒绝；CSV 模板新增列解析正常。
 - 随缘测：`apps/web` `tsc --noEmit` 通过；`normalizeZiweiChartCase` 保留 1600 字备注、去除重复标签、旧记录无 `summary/tags` 仍可读取，导出 payload 包含新字段。
 
