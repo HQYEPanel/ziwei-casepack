@@ -80,6 +80,12 @@ interface Args {
 
 function parseArgs(argv: string[]): Args {
   const args: Args = { files: [], format: 'casepack', stdout: false, help: false };
+  // Returns the value token for a flag, failing loudly when the flag is last
+  // (previously `--password` at the end silently became "no password given").
+  const valueOf = (flag: string, index: number): string => {
+    if (index + 1 >= argv.length) throw new Error(`参数 ${flag} 缺少值`);
+    return argv[index + 1];
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '-h' || a === '--help') {
@@ -87,13 +93,17 @@ function parseArgs(argv: string[]): Args {
     } else if (a === '--stdout') {
       args.stdout = true;
     } else if (a === '-o' || a === '--out') {
-      args.out = argv[++i];
+      args.out = valueOf(a, i);
+      i++;
     } else if (a === '--password') {
-      args.password = argv[++i];
+      args.password = valueOf(a, i);
+      i++;
     } else if (a === '--password-file') {
-      args.passwordFile = argv[++i];
+      args.passwordFile = valueOf(a, i);
+      i++;
     } else if (a === '-f' || a === '--format') {
-      const f = (argv[++i] ?? '').toLowerCase();
+      const f = valueOf(a, i).toLowerCase();
+      i++;
       if (f === 'casepack' || f === 'json' || f === 'csv' || f === 'markdown' || f === 'md') {
         args.format = f === 'md' ? 'markdown' : (f as Format);
       } else {
@@ -199,7 +209,12 @@ function resolveTyzwPassword(args: Args): string | null {
   if (args.password !== undefined) return args.password;
   if (args.passwordFile) {
     try {
-      return readFileSync(args.passwordFile, 'utf8').replace(/\r?\n$/, '');
+      // README contract: the password is the first line of the file. Strip a
+      // UTF-8 BOM and CR so files saved by Notepad work as-is.
+      const firstLine = readFileSync(args.passwordFile, 'utf8')
+        .replace(/^\uFEFF/, '')
+        .split(/\r?\n/, 1)[0];
+      return firstLine ?? '';
     } catch (err) {
       throw new Error(
         `无法读取口令文件 ${args.passwordFile}：${err instanceof Error ? err.message : String(err)}`,
@@ -275,6 +290,13 @@ async function main(): Promise<void> {
 
     // Taiyang Ziwei encrypted backup: detected by extension or the magic header.
     if (extname(file).toLowerCase() === '.tyzw' || isTyzwBytes(bytes)) {
+      if (!isTyzwBytes(bytes)) {
+        console.error(
+          `[error] ${name}: 不是有效的太阳紫微加密命例备份（文件缺少 TYZW-CASEBOOK/1 标识）。`,
+        );
+        process.exitCode = 1;
+        continue;
+      }
       let password: string | null;
       try {
         password = resolveTyzwPassword(args);

@@ -22,10 +22,13 @@ function looksLikeSubject(value: unknown): value is Subject {
   return (
     typeof s.id === 'string' &&
     typeof s.name === 'string' &&
+    Array.isArray(s.tags) &&
     typeof s.birth === 'object' &&
     s.birth !== null &&
     typeof s.notes === 'object' &&
-    s.notes !== null
+    s.notes !== null &&
+    typeof s.source === 'object' &&
+    s.source !== null
   );
 }
 

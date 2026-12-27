@@ -25,6 +25,10 @@ function ensureWorker(): Worker {
   worker.onerror = (event) => {
     for (const [, entry] of pending) entry.reject(new Error(event.message || '解析线程异常'));
     pending.clear();
+    // A worker-level error leaves the thread unusable; drop it so the next
+    // import recreates a clean worker instead of posting into the void.
+    worker?.terminate();
+    worker = null;
   };
   return worker;
 }

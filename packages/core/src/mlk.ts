@@ -11,6 +11,7 @@ import {
   DEFAULT_BIRTH_PROFILE,
   formatBirthSummary,
   getLunarLeapMonth,
+  timezoneLabelForOffset,
   hourToShiChenIndex,
   isValidSolarDate,
   type BaziPillars,
@@ -269,7 +270,11 @@ export function isWenmoCaseRow(row: RawWenmoRow): boolean {
 }
 
 export function normalizeRemark(raw: string): string {
-  const s = raw.trim();
+  // Drop C0 control characters (e.g. the stray \u0002 seen in real Wenmo `no`
+  // values) while keeping tabs/newlines; then trim and normalise placeholders.
+  const s = raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
   if (REMARK_PLACEHOLDERS.has(s.toLowerCase())) return '';
   return s;
 }
@@ -279,10 +284,8 @@ function parseTimezone(tzRaw: string, warnings: string[]): string {
   if (!m) return 'Asia/Shanghai';
   const sign = m[1] === '-' ? -1 : 1;
   const hours = sign * Number(m[2]) + sign * (m[3] ? Number(m[3]) / 60 : 0);
-  if (Math.abs(hours - 8) < 0.01) return 'Asia/Shanghai';
-  if (Math.abs(hours - 9) < 0.01) return 'Asia/Tokyo';
-  if (Math.abs(hours - 7) < 0.01) return 'Asia/Bangkok';
-  if (Math.abs(hours - 5.5) < 0.01) return 'Asia/Kolkata';
+  const label = timezoneLabelForOffset(hours);
+  if (label) return label;
   warnings.push(`时区「${tzRaw}」暂未精确映射，已按 Asia/Shanghai 保存。`);
   return 'Asia/Shanghai';
 }
@@ -322,6 +325,8 @@ function mapRowToSubject(row: RawWenmoRow, ctx: MapRowContext): Subject | null {
     note: remark,
     locationLabel: '',
     latitude: undefined,
+    // No fake Beijing longitude when the row carries no `jd`: undefined means "unknown".
+    longitude: undefined,
   };
 
   // longitude

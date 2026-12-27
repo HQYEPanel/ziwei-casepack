@@ -85,7 +85,9 @@ function pad2(n: number): string {
 }
 
 function selected(): Subject | undefined {
-  return state.subjects.find((s) => s.id === state.selectedId);
+  // Fall back to the first subject when selectedId is stale (e.g. an id was
+  // reassigned after a collision or the workspace was hand-edited).
+  return state.subjects.find((s) => s.id === state.selectedId) ?? state.subjects[0];
 }
 
 function nowIso(): string {
@@ -691,16 +693,18 @@ async function handleFiles(fileList: FileList | File[]): Promise<void> {
         errors.push(`${file.name}：未解析出命例（${fileWarnings[0] ?? '未识别到有效命例'}）`);
         continue;
       }
-      if (firstNewId === null) firstNewId = subjects[0].id;
       // avoid id collisions if the same file is imported twice
       const existing = new Set(state.subjects.map((x) => x.id));
+      let firstIdInBatch: string | null = null;
       for (const subject of subjects) {
         if (existing.has(subject.id)) {
           subject.id = `subj_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
         }
         state.subjects.push(subject);
         existing.add(subject.id);
+        if (firstIdInBatch === null) firstIdInBatch = subject.id;
       }
+      if (firstNewId === null) firstNewId = firstIdInBatch;
       added += subjects.length;
       batchParsers.add(parser);
       state.parser = combineParser(priorParser, batchParsers);

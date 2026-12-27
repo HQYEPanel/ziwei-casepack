@@ -18,6 +18,7 @@ import {
   applySolarToBirth,
   buildCasepack,
   buildSubjectsFromRows,
+  buildSubjectsFromTyzwPayload,
   DEFAULT_BIRTH_PROFILE,
   formatBirthSummary,
   getLunarLeapMonth,
@@ -659,4 +660,159 @@ test('tyzw: rejects wrong password, bad header and truncated containers', async 
     () => parseTyzwWithDeps(`${text.slice(0, 60)}...`, 'test1234', makeTyzwDeps()),
     /不完整或已损坏/,
   );
+
+  // String input reports the UTF-8 byte size, not the JS string length.
+  const asText = new TextDecoder().decode(bytes);
+  const fromText = await parseTyzwWithDeps(asText, 'test1234', makeTyzwDeps());
+  assert.equal(fromText.structure.fileSize, bytes.byteLength);
+});
+
+test('tyzw: audit edge cases — blank lon/tz, unpadded date, invalid mine, missing leap flag', () => {
+  const built = buildSubjectsFromTyzwPayload(
+    {
+      version: 1,
+      groups: [],
+      auto: false,
+      mine: 'not-an-object',
+      cases: [
+        {
+          id: 'e1',
+          name: '缺经度',
+          gender: '男',
+          date: '1995-6-16', // unpadded but valid
+          time: '11:30',
+          timezone: null, // must not coerce to UTC
+          longitude: null, // must not coerce to 0°
+          trueSolar: true, // on, but no usable longitude
+          dst: false,
+          group: '其他',
+          note: '\u0002备注\u0000文本',
+        },
+        {
+          id: 'e2',
+          name: '纽约时区',
+          gender: '女',
+          date: '2000-01-02',
+          time: '03:04:05',
+          timezone: -5,
+          longitude: -74.006,
+          trueSolar: false,
+          dst: false,
+          group: '其他',
+          note: '无',
+        },
+        {
+          id: 'e3',
+          name: '闰月未标',
+          gender: '女',
+          date: '2025-07-11',
+          time: '06:00',
+          timezone: 8,
+          longitude: 120,
+          trueSolar: false,
+          dst: false,
+          group: '其他',
+          note: '',
+          // legacy backup without the boolean `leap` flag; 2025 农历六月 is a leap month
+          ziweiInput: {
+            mode: 'lunar',
+            date: '2025-07-11',
+            birth: { year: 2025, month: 6, day: 17 },
+            cycleYear: false,
+          },
+        },
+        {
+          id: 'e4',
+          name: '农历不一致',
+          gender: '男',
+          date: '1995-05-26',
+          time: '06:00',
+          timezone: 8,
+          longitude: 120,
+          trueSolar: false,
+          dst: false,
+          group: '其他',
+          note: '',
+          ziweiInput: {
+            mode: 'lunar',
+            date: '1995-05-26',
+            birth: { year: 1995, month: 4, day: 28 },
+            leap: false,
+            cycleYear: false,
+          },
+        },
+      ],
+    },
+    { fileName: 'audit.tyzw' },
+  );
+
+  // A non-object `mine` is not a case: no phantom count, no skip.
+  assert.equal(built.structure.caseCount, 4);
+  assert.equal(built.structure.skippedCases, 0);
+  assert.equal(built.subjects.length, 4);
+  const byName = new Map(built.subjects.map((s) => [s.name, s]));
+
+  const noLon = byName.get('缺经度')!;
+  assert.equal(noLon.birth.solarDate, '1995-06-16');
+  assert.equal(noLon.birth.timezone, 'Asia/Shanghai');
+  assert.equal(noLon.birth.longitude, undefined);
+  assert.equal(noLon.birth.useSolarTime, false);
+  assert.equal(noLon.needsReview, false);
+  assert.equal(noLon.remark, '备注文本'); // C0 control chars stripped
+  assert.ok(noLon.source.warnings?.some((w) => w.includes('时区缺失')));
+  assert.ok(noLon.source.warnings?.some((w) => w.includes('真太阳时但缺少有效经度')));
+
+  const ny = byName.get('纽约时区')!;
+  assert.equal(ny.birth.timezone, 'America/New_York');
+  assert.equal(ny.birth.longitude, -74.006);
+  assert.equal(ny.birth.solarDate, '2000-01-02');
+  assert.equal(ny.birth.solarHour, 3);
+  assert.equal(ny.birth.solarMinute, 4);
+  assert.equal(ny.remark, '');
+  assert.ok(!(ny.source.warnings ?? []).some((w) => w.includes('时区') || w.includes('经度')));
+
+  const leapUnknown = byName.get('闰月未标')!;
+  assert.equal(leapUnknown.birth.calendarMode, 'lunar');
+  assert.equal(leapUnknown.birth.solarDate, '2025-07-11');
+  assert.equal(leapUnknown.birth.lunarMonth, 6);
+  assert.equal(leapUnknown.birth.isLeapMonth, false);
+  assert.equal(leapUnknown.needsReview, false);
+  assert.ok(leapUnknown.source.warnings?.some((w) => w.includes('闰6月')));
+
+  const mismatch = byName.get('农历不一致')!;
+  assert.equal(mismatch.birth.calendarMode, 'solar');
+  assert.equal(mismatch.needsReview, false);
+  assert.ok(mismatch.source.warnings?.some((w) => w.includes('不一致')));
+
+  // Object `mine` without a name is counted as a case and skipped with a clear label.
+  const mineNoName = buildSubjectsFromTyzwPayload({
+    version: 1,
+    groups: [],
+    mine: {},
+    cases: [],
+  });
+  assert.equal(mineNoName.structure.caseCount, 1);
+  assert.equal(mineNoName.structure.skippedCases, 1);
+  assert.ok(mineNoName.warnings[0]?.includes('「我的命盘」（mine）缺少姓名'));
+});
+
+test('mlk: missing longitude stays undefined, remark control chars cleaned, wider timezone map', () => {
+  const built = buildSubjectsFromRows(
+    [
+      { bi: '1995-4-27 4', no: '\u0002备注\u0007', id: '1', jd: '', ta: '1', na: '无经度', ct: '2', ry: '2', se: '1', tz: '' },
+      { bi: '1995-6-16 11:30', no: '无', id: '2', jd: '120', ta: '1', na: '纽约', ct: '1', se: '2', tz: '-5.00 区（东部时间）' },
+      { bi: '1995-6-16 11:30', no: '无', id: '3', jd: '120', ta: '1', na: '澳洲', ct: '1', se: '1', tz: '+10.00 区' },
+    ],
+    'synthetic.mlk',
+  );
+  assert.equal(built.subjects.length, 3);
+  const byName = new Map(built.subjects.map((s) => [s.name, s]));
+
+  const noLon = byName.get('无经度')!;
+  assert.equal(noLon.birth.longitude, undefined);
+  assert.equal(noLon.birth.useSolarTime, false);
+  assert.equal(noLon.remark, '备注');
+
+  assert.equal(byName.get('纽约')!.birth.timezone, 'America/New_York');
+  assert.equal(byName.get('澳洲')!.birth.timezone, 'Australia/Sydney');
 });

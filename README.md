@@ -24,7 +24,7 @@ wenmo-mlk/ (本仓库 ziwei-casepack)
 │   ├─ src/birth.ts      公历 / 农历 / 四柱换算（lunar-javascript）
 │   ├─ src/casepack.ts   suiyuan-casepack v1 构建与版本校验
 │   ├─ src/exporters.ts  CSV / Markdown / JSON 导出
-│   └─ test/             15 个单元测试 + 脱敏夹具（wenmo-2cases.mlk / wenmo-3cases.mlk；.tyzw 用合成数据现场加密）
+│   └─ test/             17 个单元测试 + 脱敏夹具（wenmo-2cases.mlk / wenmo-3cases.mlk；.tyzw 用合成数据现场加密）
 ├─ apps/web/             纯前端网页版（Vite + 原生 TS，无框架）
 ├─ apps/cli/             CLI：ziwei-casepack <file.mlk|file.tyzw> -f casepack|json|csv|markdown
 ├─ apps/desktop/         Tauri 2 桌面壳（复用 apps/web 构建产物）
@@ -37,7 +37,7 @@ wenmo-mlk/ (本仓库 ziwei-casepack)
 
 ```bash
 pnpm install          # 安装依赖
-pnpm test             # core 单元测试（15 项）
+pnpm test             # core 单元测试（17 项）
 pnpm build            # 构建 core → cli → web（不触发桌面打包）
 ```
 
@@ -104,7 +104,7 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
   "formatVersion": 1,
   "schema": "subject-v1",
   "exportedAt": "2026-12-24T13:00:00.000Z",
-  "producer": { "name": "ziwei-casepack", "version": "0.2.0" },
+  "producer": { "name": "ziwei-casepack", "version": "0.2.1" },
   "source": { "fileName": "wenmo-3cases.mlk", "parser": "wenmo-mlk" },
   "counts": { "subjects": 4, "needsReview": 0 },
   "subjects": [
@@ -159,9 +159,9 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 | `na` | `name` / `birth.subjectName` | 姓名 |
 | `se` | `gender` | `2`=女，其他=男 |
 | `ta` | `category` | 0~7 对应 家人/朋友/同学/同事/客户/名人/其他/紫占；`8~14` 等自定义分组归入「其他」并给出警告 |
-| `no` | `remark` / `birth.note` | 备注原文保留；`无`、`-` 等占位值归一为空字符串 |
-| `jd` | `birth.longitude` + `useSolarTime=true` | 经度（-180~180 才生效） |
-| `tz` | `birth.timezone` | 识别 `+8.00 区（中国标准时间）` 等常见偏移，其余按 `Asia/Shanghai` 并提示 |
+| `no` | `remark` / `birth.note` | 备注原文保留（清理不可见的 C0 控制字符，如个别真实记录开头的 `\u0002`）；`无`、`-` 等占位值归一为空字符串 |
+| `jd` | `birth.longitude` + `useSolarTime=true` | 经度（-180~180 才生效）；**`jd` 为空时 `longitude` 留空（`undefined`），不再填默认北京经度** |
+| `tz` | `birth.timezone` | 识别常见 UTC 偏移（-11 ~ +14，含半小时/15 分钟时区，如 `+8.00`→`Asia/Shanghai`、`-5.00`→`America/New_York`、`+10.00`→`Australia/Sydney`），其余按 `Asia/Shanghai` 并提示 |
 | `ct=1` + `bi` | 公历 `solarDate/solarHour/solarMinute`，并推算农历与四柱 | `bi` 形如 `1995-6-16 11:30` |
 | `ct=2` + `bi` | 农历字段 + 换算公历 | 已按 10 条真实导出样本验证：`bi` 形如 `1995-4-27 4`（`年-月-日 时辰序号`，序号 `1=子` … `12=亥`），按 `lunar-javascript` 精确换算公历；只精确到时辰时，出生时刻按时辰中点（如序号 4 → 06:00）记录，并写入 warning；支持手工输入时的 `闰` 标记。**实测文墨导出不保留闰月标记**（农历 2025 闰六月十七与六月十七导出行逐字段相同：`bi="2025-6-17 7"`、`ct="2"`、`ry="2"`）：解析按 `bi` 字面月份换算，闰月如何排盘交给排盘端设置；仅当该农历年有闰月且等于 `bi` 月份时追加一条提示性 warning，不置 `needsReview` |
 | `ct=3` + `bi` | 四柱 + 反查公历候选 | **experimental**：四柱 60 年一循环会有多个候选，默认取最近的候选，`needsReview=true` 并在 warnings 提示候选数。**实测文墨「四柱」录入在保存/导出前已反推为农历日期并以 `ct=2` 存储**（壬申 癸卯 庚寅 辛巳 → `1992-2-12 6` → 公历 1992-03-15 10:00），导出中不会出现 `ct=3` |
@@ -187,27 +187,37 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 |---|---|---|
 | `name` / `gender` | `name` / `gender` | `女`=female，否则 male |
 | `group` | `category` + 可选 `tags` | 家人/朋友/同学/同事/客户/名人/占卜/紫占/其他/学习 映射到标准分类；其余自定义分组归「其他」并保留原名到 `tags` + warning |
-| `note` | `remark` / `birth.note` | 与 `.mlk` 同一归一规则：`无` 等占位值归一为空，去首尾空格 |
-| `date` + `time` | 公历 `solarDate/solarHour/solarMinute` + 农历/四柱 | 备份里的 `date/time` 是钟表时间（真太阳时/夏令时是排盘时才应用的开关），直接作为公历生辰；`time` 支持 `HH:mm` / `HH:mm:ss` |
-| `ziweiInput`（`mode='lunar'` 且 `date` 与 `date` 相同） | 农历字段 + 换算公历 | 保留用户的农历输入（含 `leap` 闰月标记），换算后若与备份 `date` 不一致，则按公历 `date/time` 读取并提示 |
-| `longitude` / `timezone` / `trueSolar` | `birth.longitude` / `birth.timezone` / `birth.useSolarTime` | 时区偏移映射为 IANA 名（8→Asia/Shanghai、9→Asia/Tokyo、7→Asia/Bangkok、5.5→Asia/Kolkata、0→UTC），其余提示后按 Asia/Shanghai |
+| `note` | `remark` / `birth.note` | 与 `.mlk` 同一归一规则：`无` 等占位值归一为空，去首尾空格，清理 C0 控制字符 |
+| `date` + `time` | 公历 `solarDate/solarHour/solarMinute` + 农历/四柱 | 备份里的 `date/time` 是钟表时间（真太阳时/夏令时是排盘时才应用的开关），直接作为公历生辰；`date` 接受 `YYYY-MM-DD` 与 `YYYY-M-D`（输出补零），`time` 支持 `HH:mm` / `HH:mm:ss` |
+| `ziweiInput`（`mode='lunar'` 且 `date` 与 `date` 相同） | 农历字段 + 换算公历 | 保留用户的农历输入（含 `leap` 闰月标记），换算后若与备份 `date` 不一致，则按公历 `date/time` 读取并提示；`leap` 缺失且该农历年同月恰有闰月时追加与 `.mlk` 相同的提示性 warning（不标待核验）；`mode='lunar'` 但输入不完整也按公历读取并提示 |
+| `longitude` / `timezone` / `trueSolar` | `birth.longitude` / `birth.timezone` / `birth.useSolarTime` | 时区偏移映射为 IANA 名（常见 -11 ~ +14 偏移，如 8→Asia/Shanghai、-5→America/New_York、10→Australia/Sydney），其余提示后按 Asia/Shanghai；`null` / 空值不会被当成 0（时区不会误判为 UTC、经度不会误判为 0°，`longitude` 留空）；非法经度写提示并忽略 |
 | `wenmoHourOnly` | — | 原文墨记录只精确到时辰时，太阳紫微保存为「时辰中点:00」（如 06:00）；本工具按同一时刻读取并写 warning |
 | `unknownTime` / `date=''` + `wenmoArchive` | 恢复生辰 | 太阳紫微不接受 1900 年前生辰（如 1867/1887/1893），备份用 `wenmoPendingBirth` 说明原因并保留文墨原始行；本工具按 §4 规则恢复并写 warning（不标待核验） |
 | `unknownTime` / `date=''` 且无可用 `wenmoArchive` | `needsReview=true` | `birthSummary` 显示「生辰待核验（原因）」或「时辰未知（公历 YYYY-MM-DD）」 |
 | `attachments[].values.note` | `notes.shared` | 太阳紫微的笔记文本；只剩自动生成的 `〔时间 · 模式 · 盘型〕` 标题时视为空笔记 |
 | `attachments[].values.*` 其他 | `source.extras.attachment` | 手写批注（`*.ink` / `*.markers`）、笔记版本 `noteVersions`、截图元数据 `noteChart` 仅保留追溯，不参与排盘 |
-| `mine` | 追加为命主 + 标签「本人」 | 备份里的「我的命盘」如存在会一并导出 |
+| `mine` | 追加为命主 + 标签「本人」 | 备份里的「我的命盘」如存在且为对象会一并导出并计入 `caseCount`；非对象（如字符串）忽略且不计入，对象缺少姓名时跳过并写出带「我的命盘」标识的警告 |
 | 原始记录 | `source.raw` | 完整保留，`source.format='taiyang-tyzw'` |
+
+**v0.2.1 审计修复（.tyzw 与公共解析）**
+
+- `longitude` / `timezone` 为 `null`、空字符串时不再被 `Number()` 误转为 `0`；缺失经度时 `birth.longitude` 留空（`.mlk` 无 `jd` 的行同样留空，不再填默认北京经度）。
+- 太阳紫微 `date` 支持非补零格式（`1995-6-16`）并规范化为 `YYYY-MM-DD`；`ziweiInput.date` 比较同样规范化。
+- 农历录入：`leap` 缺失且当月为闰月时追加提示性 warning（与 `.mlk` 一致，不标待核验）；`mode='lunar'` 但日期/农历值不完整或与公历不对应时改为按公历读取并提示。
+- 备注清理 C0 控制字符（个别真实备份记录的 `note` 以 `\u0002` 开头，清理后不再带控制字符进入 CSV/命例包）。
+- `mine` 为对象时 `caseCount` 才 +1，修正 `skippedCases` 与「第 N 条命例」/「我的命盘」警告标识；字符串输入时 `structure.fileSize` 按 UTF-8 字节数上报。
+- 常见时区偏移映射扩展至 -11 ~ +14（含半小时/15 分钟时区），`.mlk` 与 `.tyzw` 共用。
 
 ## 6. 已实测验证
 
 在本机执行并通过：
 
-- `pnpm test`：core 15/15 通过（解密解析两份 `.mlk` 夹具、非法文件、解密失败降级、三类 `bi` 解析、公农历互转、四柱反查候选、闰月查询、闰月提示与四柱录入回流、非法公历日期拒绝、CSV 公式注入防护、命例包构建与版本校验、CSV/Markdown 导出；`.tyzw` 合成加密往返、字段映射、1900 年前文墨原字段恢复、笔记附件、错误口令/坏头/截断拒绝）。
+- `pnpm test`：core 17/17 通过（解密解析两份 `.mlk` 夹具、非法文件、解密失败降级、三类 `bi` 解析、公农历互转、四柱反查候选、闰月查询、闰月提示与四柱录入回流、非法公历日期拒绝、CSV 公式注入防护、命例包构建与版本校验、CSV/Markdown 导出；`.tyzw` 合成加密往返、字段映射、1900 年前文墨原字段恢复、笔记附件、错误口令/坏头/截断拒绝、字符串输入字节数；v0.2.1 新增：`null`/空经度与时区不误转 0、非补零日期、非法 `mine` 计数、农历 `leap` 缺失闰月提示、农历与公历不一致回退、`.mlk` 无 `jd` 经度留空、备注控制字符清理、扩展时区映射）。
 - 真实样本核验（2026-12-27，189 条命例的 `.mlk`）：189 条全部解析，`ct=1` 182 条、`ct=2` 7 条；含 1867、1887、1893 等 1900 年前生辰也可换算。与「太阳紫微」导入同一 `.mlk` 的 189 条逐字段对照：分组、性别、时辰全部一致，日期/时刻 186/189 一致（剩余 3 条为对方不支持的 1900 年前生辰），文字差异仅为姓名尾部空格与占位备注「无」的处理。
 - 真实 `.tyzw` 核验（2026-12-27，口令解密，190 条命例 + 17 个分组 + 1 条笔记附件）：`190` 条全部解析（公历 182、农历 8），`needsReview=0`；太阳紫微未保存日期的 3 条 1900 年前记录（1867、1887、1893）全部由 `wenmoArchive` 恢复（`recoveredFromArchive=3`、`unresolvedBirthCount=0`）；6 条 `wenmoHourOnly` 记录按保存的时辰中点读取并写 warning；仅有自动时间标题的附件笔记正确视为空。按文墨原始行 id 与同一 `.mlk` 的 189 条逐字段比对（姓名、性别、公历时刻、历法、农历、四柱）：**189/189 完全一致**；备份另含 1 条太阳紫微本地新建命例。
+- v0.2.1 真实 `.tyzw` 复测（2026-12-27）：190/190 与备份明文逐条复核（姓名、性别、公历日期/时刻、经度、时区、真太阳时、农历字段、`leap` 标记、分类计数 家人 16/朋友 29/名人 48/其他 97）一致，`needsReview=0`；2 条含 `\u0002` 控制字符的备注清理后无残留；CLI 用带 UTF-8 BOM 且含第二行的口令文件（仅首行生效）解密成功；错误路径验证：`--password` 缺值报「参数 --password 缺少值」（退出码 1）、伪造 `.tyzw` 报缺少 `TYZW-CASEBOOK/1` 标识（不再索要口令）、无口令/错误口令均给出明确中文错误且退出码 1。
 - `pnpm build`：core、cli、web 均构建成功。
-- CLI：`wenmo-3cases.mlk` 输出 4 条命主（含 1 条 `ta=14` 自定义分组警告），`wenmo-2cases.mlk` 输出 1 条（跳过 1 行分组配置）。
+- CLI：`wenmo-3cases.mlk` 输出 4 条命主（含 1 条 `ta=14` 自定义分组警告），`wenmo-2cases.mlk` 输出 1 条（跳过 1 行分组配置）；v0.2.1 修复了 `-o/--out`、`--password`、`--password-file`、`-f/--format` 位于参数末尾缺乏值时的静默处理，`--password-file` 按文档只取首行并去除 UTF-8 BOM。
 - 网页版无头浏览器 E2E：上传 `.mlk` → 列表显示 4 条 → 改姓名/标签/备注 → 小节模板编辑 → 切回自由模式 Markdown 完整 → 导出命例包/CSV/Markdown 内容校验通过 → 刷新页面后编辑仍在。`.tyzw` E2E（合成样本）：上传 → 弹出备份口令框 → 错误口令提示并重新弹窗 → 正确口令后列表显示 3 条 → 恢复条与笔记附件展示正确 → 导出命例包 `source.parser=taiyang-tyzw` → 刷新后仍可导出。
 - 跨项目联调：独立工具生成的命例包交给随缘测 `parseImportFile` 解析，得到 `format=suiyuan-casepack`、4 条草稿，备注、总结、标签、生辰字段完整；`formatVersion=2` 被 `newerFormatVersion` 拒绝；CSV 模板新增列解析正常。
 - 随缘测：`apps/web` `tsc --noEmit` 通过；`normalizeZiweiChartCase` 保留 1600 字备注、去除重复标签、旧记录无 `summary/tags` 仍可读取，导出 payload 包含新字段。
@@ -222,7 +232,7 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 6. **桌面版**：本机缺 Rust 工具链，Tauri 壳未实际构建，见 §2.3。
 7. 随缘测侧「分系统点评 `notes.bySystem`」暂未落库，只随命例包保留。
 8. **`.tyzw` 需要备份口令**：PBKDF2-HMAC-SHA256 600,000 次 + AES-256-GCM，口令丢失无法恢复；本工具不保存口令。PBKDF2 在浏览器 Worker 中约 0.3–1 秒完成。
-9. **`.tyzw` 仅支持 `TYZW-CASEBOOK/1`**：高版本头直接拒绝并提示；备份里的 `auto`、`zoneCountry`、`manualLon`、`dst`、`saveRecord` 不映射，保留在 `source.raw`；`dst=true` 只写提示（BirthProfile 无夏令时字段）。
+9. **`.tyzw` 仅支持 `TYZW-CASEBOOK/1`**：高版本头直接拒绝并提示；备份里的 `auto`、`zoneCountry`、`manualLon`、`dst`、`saveRecord` 不映射，保留在 `source.raw`；`dst=true` 只写提示（BirthProfile 无夏令时字段）；`timezone` 仅识别常见 UTC 偏移（-11 ~ +14，见 `timezoneLabelForOffset`），罕见偏移提示后按 `Asia/Shanghai` 保存（原值仍在 `source.raw`）。
 10. **太阳紫微 1900–2100 以外的生辰**：备份里这类记录的 `date/time` 为空，本工具靠备份内的文墨原始行 `wenmoArchive` 恢复；如果记录不是从文墨导入（没有 `wenmoArchive`），只能保持待核验。
 11. **太阳紫微四柱录入（`ziweiInput.mode='pillars'`）与 `cycleYear=true` 未实测**：遇到时按备份保存的公历 `date/time` 读取；`mine`（我的命盘）若存在会一并导出并加标签「本人」。
 

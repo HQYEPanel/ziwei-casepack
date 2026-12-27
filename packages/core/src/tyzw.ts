@@ -19,8 +19,10 @@ import {
   applySolarToBirth,
   DEFAULT_BIRTH_PROFILE,
   formatBirthSummary,
+  getLunarLeapMonth,
   isValidSolarDate,
   pad2,
+  timezoneLabelForOffset,
 } from './birth.js';
 import { normalizeRemark, wenmoRowToSubject, type RawWenmoRow } from './mlk.js';
 import type {
@@ -184,7 +186,7 @@ export async function decryptTyzwWithDeps(
   deps: TyzwCryptoDeps,
 ): Promise<{ jsonText: string; container: TyzwContainer; fileSize: number }> {
   const text = typeof data === 'string' ? data : UTF8_DECODER.decode(data);
-  const fileSize = typeof data === 'string' ? text.length : data.byteLength;
+  const fileSize = typeof data === 'string' ? UTF8_ENCODER.encode(text).byteLength : data.byteLength;
   const container = parseTyzwContainer(text);
   if (typeof password !== 'string' || password.length === 0) {
     throw new Error('请输入太阳紫微备份口令。');
@@ -218,28 +220,28 @@ export async function decryptTyzwWithDeps(
 
 /** Timezone offset (hours) → IANA label used by BirthProfile. */
 function timezoneLabel(offset: number, warnings: string[]): string {
-  const known: Array<[number, string]> = [
-    [8, 'Asia/Shanghai'],
-    [9, 'Asia/Tokyo'],
-    [7, 'Asia/Bangkok'],
-    [5.5, 'Asia/Kolkata'],
-    [0, 'UTC'],
-  ];
-  for (const [hours, name] of known) {
-    if (Math.abs(offset - hours) < 0.01) return name;
-  }
+  const label = timezoneLabelForOffset(offset);
+  if (label) return label;
   warnings.push(`时区 UTC${offset >= 0 ? '+' : ''}${offset} 暂未精确映射，已按 Asia/Shanghai 保存。`);
   return 'Asia/Shanghai';
 }
 
-function parseSolarDate(date: string): { year: number; month: number; day: number } | null {
-  const m = date.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+/** Parse `YYYY-M-D` or `YYYY-MM-DD` into a zero-padded `YYYY-MM-DD`, or null. */
+function normalizeSolarDate(date: string): string | null {
+  const m = date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!m) return null;
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
   if (!isValidSolarDate(year, month, day)) return null;
-  return { year, month, day };
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+/** Present, non-blank scalar (null / undefined / '' must not coerce to 0). */
+function isPresentScalar(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'string') return value.trim().length > 0;
+  return typeof value === 'number' ? Number.isFinite(value) : true;
 }
 
 function parseClockTime(time: string): { hour: number; minute: number } | null {
@@ -307,21 +309,29 @@ function mapTyzwCase(
     gender,
     note: remark,
     latitude: undefined,
+    longitude: undefined,
     locationLabel: '',
   };
 
-  const tz = Number(record.timezone);
-  if (Number.isFinite(tz) && tz >= -12 && tz <= 14) {
-    birth.timezone = timezoneLabel(tz, warnings);
+  if (isPresentScalar(record.timezone)) {
+    const tz = Number(record.timezone);
+    if (Number.isFinite(tz) && tz >= -12 && tz <= 14) {
+      birth.timezone = timezoneLabel(tz, warnings);
+    } else {
+      warnings.push(`时区「${str(record.timezone)}」无法识别，已按 Asia/Shanghai 保存。`);
+    }
   } else {
     warnings.push('时区缺失或无效，已按 Asia/Shanghai 保存。');
   }
 
+  const hasLonInput = isPresentScalar(record.longitude);
   const lonRaw = Number(record.longitude);
-  const hasLon = Number.isFinite(lonRaw) && Math.abs(lonRaw) <= 180;
+  const hasLon = hasLonInput && Number.isFinite(lonRaw) && Math.abs(lonRaw) <= 180;
   if (hasLon) {
     birth.longitude = lonRaw;
     birth.useSolarTime = record.trueSolar === true;
+  } else if (hasLonInput) {
+    warnings.push(`经度「${str(record.longitude)}」无法识别，已忽略。`);
   } else if (record.trueSolar === true) {
     warnings.push('启用了真太阳时但缺少有效经度，已关闭真太阳时校正。');
   }
@@ -333,7 +343,14 @@ function mapTyzwCase(
 
   const dateText = str(record.date).trim();
   const clockText = str(record.time).trim();
-  const solarParts = parseSolarDate(dateText);
+  const solarDateKey = normalizeSolarDate(dateText);
+  const solarParts = solarDateKey
+    ? {
+        year: Number(solarDateKey.slice(0, 4)),
+        month: Number(solarDateKey.slice(5, 7)),
+        day: Number(solarDateKey.slice(8, 10)),
+      }
+    : null;
   const clock = parseClockTime(clockText);
   const unknownTime = record.unknownTime === true;
   const hourOnly = record.wenmoHourOnly === true;
@@ -345,17 +362,22 @@ function mapTyzwCase(
   let resolved = false;
   let needsReview = false;
 
-  if (!unknownTime && solarParts && clock) {
-    const ziwei = record.ziweiInput as TyzwZiweiInput | undefined | null;
+  if (!unknownTime && solarParts && solarDateKey && clock) {
+    const ziwei =
+      record.ziweiInput && typeof record.ziweiInput === 'object' && !Array.isArray(record.ziweiInput)
+        ? (record.ziweiInput as TyzwZiweiInput)
+        : null;
     const ziweiBirth = ziwei && ziwei.birth && typeof ziwei.birth === 'object' ? ziwei.birth : null;
     const lunarYear = Number(ziweiBirth?.year);
     const lunarMonth = Number(ziweiBirth?.month);
     const lunarDay = Number(ziweiBirth?.day);
+    const ziweiDateKey = ziwei ? normalizeSolarDate(str(ziwei.date)) : null;
     const lunarInputUsable =
       ziwei !== null &&
-      ziwei !== undefined &&
+      ziweiBirth !== null &&
       ziwei.mode === 'lunar' &&
-      ziwei.date === record.date &&
+      ziweiDateKey !== null &&
+      ziweiDateKey === solarDateKey &&
       ziwei.cycleYear !== true &&
       Number.isInteger(lunarYear) &&
       Number.isInteger(lunarMonth) &&
@@ -370,14 +392,27 @@ function mapTyzwCase(
         hour: clock.hour,
         minute: clock.minute,
       });
-      if (applied.ok && applied.birth.solarDate === dateText) {
+      if (applied.ok && applied.birth.solarDate === solarDateKey) {
         birth = applied.birth;
         resolved = true;
+        // Newer backups store an explicit boolean `leap`; older ones may omit it.
+        // Only when the flag is missing and the month repeats in that lunar year
+        // is the month ambiguous — same info-only warning as the .mlk parser.
+        if (ziwei && typeof ziwei.leap !== 'boolean') {
+          const leapMonth = getLunarLeapMonth(lunarYear);
+          if (leapMonth > 0 && leapMonth === lunarMonth) {
+            warnings.push(
+              `农历 ${lunarYear} 年有闰${lunarMonth}月，太阳紫微备份未记录闰月标记；本条按普通${lunarMonth}月换算为公历 ${solarDateKey}，若实为闰月请在排盘设置里处理或改用公历录入。`,
+            );
+          }
+        }
       } else {
         warnings.push(
-          `太阳紫微的农历输入（${lunarYear}年${ziwei?.leap === true ? '闰' : ''}${lunarMonth}月${lunarDay}日）与保存的公历日期 ${dateText} 不一致，已按公历日期读取，请核对。`,
+          `太阳紫微的农历输入（${lunarYear}年${ziwei?.leap === true ? '闰' : ''}${lunarMonth}月${lunarDay}日）与保存的公历日期 ${solarDateKey} 不一致，已按公历日期读取，请核对。`,
         );
       }
+    } else if (ziwei && ziwei.mode === 'lunar') {
+      warnings.push(`太阳紫微保存的农历输入不完整或与公历日期 ${solarDateKey} 不对应，已按公历日期读取，请核对。`);
     }
     if (!resolved) {
       birth = applySolarToBirth(birth, {
@@ -395,7 +430,7 @@ function mapTyzwCase(
       );
     }
   } else if (!unknownTime && solarParts && !clock) {
-    warnings.push(`出生日期为 ${dateText}，但缺少出生时刻，待核验。`);
+    warnings.push(`出生日期为 ${solarDateKey}，但缺少出生时刻，待核验。`);
   }
 
   // Taiyang refuses birthdays outside 1900–2100 (e.g. 1867/1887/1893) and keeps
@@ -438,8 +473,8 @@ function mapTyzwCase(
 
   const birthSummary = resolved
     ? formatBirthSummary(birth)
-    : solarParts && !clock
-      ? `时辰未知（公历 ${dateText}）`
+    : solarParts && solarDateKey && !clock
+      ? `时辰未知（公历 ${solarDateKey}）`
       : `生辰待核验（${pendingLabel}）`;
 
   birth.subjectName = name;
@@ -532,12 +567,13 @@ export function buildSubjectsFromTyzwPayload(
   const stats: PendingBirthStats = { recoveredFromArchive: 0, unresolvedBirthCount: 0 };
   let skippedCases = 0;
 
-  const rawCases: Array<{ record: unknown; index: number }> = obj.cases.map((record, index) => ({
+  const rawCases: Array<{ record: unknown; label: string }> = obj.cases.map((record, index) => ({
     record,
-    index,
+    label: `第 ${index + 1} 条命例`,
   }));
-  if (obj.mine && typeof obj.mine === 'object' && !Array.isArray(obj.mine)) {
-    rawCases.push({ record: obj.mine, index: obj.cases.length });
+  const hasMine = Boolean(obj.mine) && typeof obj.mine === 'object' && !Array.isArray(obj.mine);
+  if (hasMine) {
+    rawCases.push({ record: obj.mine, label: '「我的命盘」（mine）' });
   }
 
   const ctx = {
@@ -548,18 +584,18 @@ export function buildSubjectsFromTyzwPayload(
     stats,
   };
 
-  for (const { record, index } of rawCases) {
+  for (const { record, label } of rawCases) {
     if (!record || typeof record !== 'object' || Array.isArray(record)) {
       skippedCases++;
-      warnings.push(`第 ${index + 1} 条命例不是有效对象，已跳过。`);
+      warnings.push(`${label}不是有效对象，已跳过。`);
       continue;
     }
     const typed = record as Record<string, unknown>;
-    const isMine = obj.mine === record;
+    const isMine = hasMine && obj.mine === record;
     const subject = mapTyzwCase(typed, ctx);
     if (!subject) {
       skippedCases++;
-      warnings.push(`第 ${index + 1} 条命例缺少姓名，已跳过。`);
+      warnings.push(`${label}缺少姓名，已跳过。`);
       continue;
     }
     if (isMine) {
@@ -568,7 +604,7 @@ export function buildSubjectsFromTyzwPayload(
     subjects.push(subject);
   }
 
-  const caseCount = obj.cases.length + (obj.mine ? 1 : 0);
+  const caseCount = obj.cases.length + (hasMine ? 1 : 0);
   return {
     subjects,
     warnings,

@@ -318,6 +318,52 @@ export function applyLunarToBirth(
  * (a 闰六月 row and a 六月 row both export as "YYYY-6-D H"), so the parser
  * needs this table to warn when the month could be ambiguous.
  */
+/**
+ * Map a UTC offset in hours (e.g. 8, 5.5, -5) to a common IANA zone label.
+ * Used by both the .mlk (`tz` column) and .tyzw (`timezone` field) parsers.
+ * Returns null when the offset has no curated mapping (callers warn + fall back).
+ */
+export function timezoneLabelForOffset(offset: number): string | null {
+  if (!Number.isFinite(offset)) return null;
+  const known: Array<[number, string]> = [
+    [-11, 'Pacific/Pago_Pago'],
+    [-10, 'Pacific/Honolulu'],
+    [-9, 'America/Anchorage'],
+    [-8, 'America/Los_Angeles'],
+    [-7, 'America/Denver'],
+    [-6, 'America/Chicago'],
+    [-5, 'America/New_York'],
+    [-4, 'America/Halifax'],
+    [-3, 'America/Sao_Paulo'],
+    [-1, 'Atlantic/Azores'],
+    [0, 'UTC'],
+    [1, 'Europe/Paris'],
+    [2, 'Europe/Athens'],
+    [3, 'Europe/Moscow'],
+    [3.5, 'Asia/Tehran'],
+    [4, 'Asia/Dubai'],
+    [4.5, 'Asia/Kabul'],
+    [5, 'Asia/Karachi'],
+    [5.5, 'Asia/Kolkata'],
+    [5.75, 'Asia/Kathmandu'],
+    [6, 'Asia/Dhaka'],
+    [6.5, 'Asia/Yangon'],
+    [7, 'Asia/Bangkok'],
+    [8, 'Asia/Shanghai'],
+    [9, 'Asia/Tokyo'],
+    [9.5, 'Australia/Darwin'],
+    [10, 'Australia/Sydney'],
+    [11, 'Pacific/Noumea'],
+    [12, 'Pacific/Auckland'],
+    [13, 'Pacific/Tongatapu'],
+    [14, 'Pacific/Kiritimati'],
+  ];
+  for (const [hours, name] of known) {
+    if (Math.abs(offset - hours) < 0.01) return name;
+  }
+  return null;
+}
+
 export function getLunarLeapMonth(year: number): number {
   try {
     const leap = Number(LunarYear.fromYear(year).getLeapMonth());
