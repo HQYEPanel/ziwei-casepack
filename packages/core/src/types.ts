@@ -81,11 +81,13 @@ export interface SharedNotes {
 }
 
 export interface SubjectSource {
-  format: 'wenmo-mlk';
+  format: 'wenmo-mlk' | 'taiyang-tyzw';
   fileName?: string;
   /** The original decrypted row from the .mlk JSON, kept verbatim for traceability */
   raw?: Record<string, unknown>;
   warnings?: string[];
+  /** Source-specific extras kept for traceability (e.g. Taiyang note/ink attachments). */
+  extras?: Record<string, unknown>;
 }
 
 export interface Subject {
@@ -161,4 +163,53 @@ export interface WenmoParseResult {
 
 export interface WenmoParseOptions {
   fileName?: string;
+}
+
+/* --------------------------------------------------- Taiyang .tyzw backup */
+
+/**
+ * Crypto primitives for `.tyzw` decryption (PBKDF2-HMAC-SHA256 + AES-256-GCM).
+ * Injected so Node (CLI/tests) uses node:crypto and the browser uses SubtleCrypto.
+ */
+export interface TyzwCryptoDeps {
+  pbkdf2Sha256(
+    password: Uint8Array,
+    salt: Uint8Array,
+    iterations: number,
+    keyLength: number,
+  ): Uint8Array | Promise<Uint8Array>;
+  /** `ciphertextAndTag` is ciphertext || 16-byte GCM tag (WebCrypto layout). */
+  aesGcmDecrypt(
+    key: Uint8Array,
+    iv: Uint8Array,
+    ciphertextAndTag: Uint8Array,
+    aad: Uint8Array,
+  ): Uint8Array | Promise<Uint8Array>;
+}
+
+export interface TyzwStructure {
+  fileSize: number;
+  formatVersion: string;
+  /** cases in the backup's `cases` list plus `mine` when present */
+  caseCount: number;
+  subjectCount: number;
+  skippedCases: number;
+  attachmentCount: number;
+  /** group labels defined in the backup */
+  groups: string[];
+  /** records whose birth was recovered from the embedded Wenmo archive row */
+  recoveredFromArchive: number;
+  unresolvedBirthCount: number;
+}
+
+export interface TyzwParseResult {
+  subjects: Subject[];
+  warnings: string[];
+  structure: TyzwStructure;
+}
+
+export interface TyzwParseOptions {
+  fileName?: string;
+  /** ISO timestamp override (tests) */
+  now?: string;
 }

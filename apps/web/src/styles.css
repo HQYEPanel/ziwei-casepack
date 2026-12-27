@@ -59,7 +59,7 @@ body {
 }
 
 body.dragging::after {
-  content: "松开鼠标导入 .mlk";
+  content: "松开鼠标导入 .mlk / .tyzw";
   position: fixed;
   inset: 12px;
   z-index: 100;
@@ -762,4 +762,74 @@ textarea:focus {
   .name-input {
     width: 100%;
   }
+}
+
+/* --------------------------------------------------- .tyzw password dialog */
+
+.pwd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 14, 13, 0.48);
+}
+
+.pwd-dialog {
+  width: min(440px, 100%);
+  padding: 22px 22px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+
+.pwd-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.pwd-file {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.pwd-hint {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pwd-dialog input[type="password"] {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+}
+
+.pwd-dialog input[type="password"]:focus {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.pwd-error {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--err);
+}
+
+.pwd-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
 }

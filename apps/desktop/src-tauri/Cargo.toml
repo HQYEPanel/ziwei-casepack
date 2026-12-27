@@ -1,6 +1,6 @@
 [package]
 name = "ziwei-casepack-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local Wenmo Tianji .mlk to Suiyuan Ce case pack tool"
 authors = ["ziwei-casepack contributors"]
 edition = "2021"

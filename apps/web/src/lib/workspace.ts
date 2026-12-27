@@ -2,6 +2,10 @@ import type { Subject } from '@ziwei-casepack/core';
 
 export const WORKSPACE_KEY = 'ziwei-casepack.workspace.v1';
 
+export type SourceParser = 'wenmo-mlk' | 'taiyang-tyzw' | 'mixed';
+
+const SOURCE_PARSERS = new Set<string>(['wenmo-mlk', 'taiyang-tyzw', 'mixed']);
+
 export interface WorkspaceState {
   version: 1;
   savedAt: string;
@@ -9,6 +13,7 @@ export interface WorkspaceState {
   subjects: Subject[];
   selectedId?: string;
   templateMode?: boolean;
+  parser?: SourceParser;
 }
 
 function looksLikeSubject(value: unknown): value is Subject {
@@ -38,6 +43,10 @@ export function loadWorkspace(): WorkspaceState | null {
       subjects,
       selectedId: typeof parsed.selectedId === 'string' ? parsed.selectedId : undefined,
       templateMode: Boolean(parsed.templateMode),
+      parser:
+        typeof parsed.parser === 'string' && SOURCE_PARSERS.has(parsed.parser)
+          ? (parsed.parser as SourceParser)
+          : undefined,
     };
   } catch {
     return null;

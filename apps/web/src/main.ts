@@ -7,12 +7,15 @@ import {
   categoryLabel,
   subjectsToCsv,
   subjectsToMarkdown,
+  isTyzwBytes,
   type BirthProfile,
   type ChartCategory,
   type Subject,
+  type TyzwParseResult,
   type WenmoMlkGroup,
+  type WenmoParseResult,
 } from '@ziwei-casepack/core';
-import { parseMlkInWorker } from './lib/worker-client';
+import { parseMlkInWorker, parseTyzwInWorker } from './lib/worker-client';
 import {
   OTHER_SECTION,
   SUMMARY_SECTIONS,
@@ -20,7 +23,12 @@ import {
   toTemplateView,
   type MarkdownSection,
 } from './lib/sections';
-import { clearWorkspace, loadWorkspace, saveWorkspace } from './lib/workspace';
+import {
+  clearWorkspace,
+  loadWorkspace,
+  saveWorkspace,
+  type SourceParser,
+} from './lib/workspace';
 import { downloadText, fileStamp } from './lib/download';
 
 type MessageKind = 'info' | 'ok' | 'error';
@@ -35,7 +43,10 @@ interface AppState {
   busy: boolean;
   message: { kind: MessageKind; text: string } | null;
   importWarnings: string[];
+  parser: SourceParser;
 }
+
+type SingleParser = 'wenmo-mlk' | 'taiyang-tyzw';
 
 const saved = loadWorkspace();
 const state: AppState = {
@@ -48,6 +59,7 @@ const state: AppState = {
   busy: false,
   message: null,
   importWarnings: [],
+  parser: saved?.parser ?? 'wenmo-mlk',
 };
 if (state.selectedId && !state.subjects.some((s) => s.id === state.selectedId)) {
   state.selectedId = state.subjects[0]?.id ?? null;
@@ -87,6 +99,7 @@ function persistNow(): void {
     subjects: state.subjects,
     selectedId: state.selectedId ?? undefined,
     templateMode: state.templateMode,
+    parser: state.parser,
   });
 }
 function schedulePersist(): void {
@@ -134,12 +147,12 @@ function render(): void {
         <span class="brand-mark">紫</span>
         <div>
           <h1>紫微命例包工具</h1>
-          <p>文墨天机 .mlk → 命主档案 / 随缘测命例包</p>
+          <p>文墨天机 .mlk / 太阳紫微 .tyzw → 命主档案 / 随缘测命例包</p>
         </div>
         <span class="local-badge" title="解密与解析都在浏览器内完成，文件不会上传">本地解析 · 不上传</span>
       </div>
       <div class="actions">
-        <button id="btn-import" class="btn primary" ${state.busy ? 'disabled' : ''}>导入 .mlk</button>
+        <button id="btn-import" class="btn primary" ${state.busy ? 'disabled' : ''}>导入 .mlk / .tyzw</button>
         <button id="btn-export-pack" class="btn" ${count === 0 ? 'disabled' : ''} title="生成随缘测可直接导入的命例包 JSON">随缘测命例包</button>
         <button id="btn-export-csv" class="btn" ${count === 0 ? 'disabled' : ''}>CSV</button>
         <button id="btn-export-json" class="btn" ${count === 0 ? 'disabled' : ''}>JSON</button>
@@ -163,7 +176,7 @@ function render(): void {
       <span>所有解析、加解密均在当前浏览器本地完成，文件不会离开本机。</span>
       <span>命例包格式 <code>suiyuan-casepack v1</code> · 输出到随缘测命例库</span>
     </footer>
-    <input id="file-input" type="file" accept=".mlk,application/octet-stream" multiple hidden />
+    <input id="file-input" type="file" accept=".mlk,.tyzw,application/octet-stream" multiple hidden />
   `;
 
   bindEvents();
@@ -206,7 +219,7 @@ function renderSidebar(count: number, reviewCount: number): string {
   return `
     <aside class="sidebar">
       <div class="dropmini" id="dropzone" role="button" tabindex="0">
-        <strong>${state.busy ? '正在本地解析…' : '拖入或点击导入 .mlk'}</strong>
+        <strong>${state.busy ? '正在本地解析…' : '拖入或点击导入 .mlk / .tyzw'}</strong>
         <span>支持一次选择多个文件，可累加到当前工作区</span>
       </div>
       ${
@@ -232,17 +245,17 @@ function renderDetail(): string {
     return `
       <section class="detail empty">
         <div class="empty-card">
-          <h2>把文墨天机导出的 .mlk 拖到这里</h2>
+          <h2>把文墨天机 .mlk 或太阳紫微 .tyzw 拖到这里</h2>
           <p class="lead">在浏览器本地解密、解析命例库，整理成可移植的命主档案，再导出为随缘测命例包或通用文件。</p>
           <ol class="steps">
-            <li><b>导入</b>：拖入或用上方按钮选择 .mlk 命例库文件（解密在本机完成）。</li>
+            <li><b>导入</b>：拖入或用上方按钮选择 .mlk 命例库或太阳紫微 .tyzw 加密备份（.tyzw 会先询问导出时设置的备份口令；解密在本机完成）。</li>
             <li><b>整理</b>：核对生辰与来源备注，为每条命例写标签和论命笔记（可切小节模板）。</li>
             <li><b>导出</b>：生成「随缘测命例包」直接拖进随缘测，或导出 CSV / JSON / Markdown。</li>
           </ol>
           <div class="privacy-note">
-            <b>隐私说明</b>：没有后端，没有网络请求；页面关闭后数据仅保留在本机浏览器（可随时清空）。
+            <b>隐私说明</b>：没有后端，没有网络请求；备份口令只用于当次解密，不会上传也不会保存。
           </div>
-          <button id="btn-pick-empty" class="btn primary">选择 .mlk 文件</button>
+          <button id="btn-pick-empty" class="btn primary">选择命例文件</button>
         </div>
       </section>`;
   }
@@ -306,9 +319,9 @@ function renderDetail(): string {
       <div class="card">
         <div class="card-head">
           <h3>来源备注</h3>
-          <span class="muted">来自文墨「备注」字段，导入随缘测后写入命例备注</span>
+          <span class="muted">来自文墨「备注」或太阳紫微命例备注，导入随缘测后写入命例备注</span>
         </div>
-        <textarea id="f-remark" class="remark" rows="4" placeholder="文墨命例的备注（无内容可留空）">${esc(s.remark)}</textarea>
+        <textarea id="f-remark" class="remark" rows="4" placeholder="命例备注（无内容可留空）">${esc(s.remark)}</textarea>
       </div>
 
       <div class="card">
@@ -328,7 +341,7 @@ function renderDetail(): string {
       </div>
 
       <details class="card raw">
-        <summary>原始 .mlk 数据（仅用于追溯，导入随缘测时不参与排盘）</summary>
+        <summary>原始来源数据（仅用于追溯，导入随缘测时不参与排盘）</summary>
         <pre>${esc(rawJson)}</pre>
       </details>
     </section>`;
@@ -547,6 +560,92 @@ function pickFile(): void {
   (document.getElementById('file-input') as HTMLInputElement | null)?.click();
 }
 
+function askTyzwPassword(fileName: string, initialError = ''): Promise<string | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'pwd-overlay';
+    overlay.innerHTML = `
+      <form class="pwd-dialog" role="dialog" aria-modal="true" aria-labelledby="pwd-title">
+        <h2 id="pwd-title">输入太阳紫微备份口令</h2>
+        <p class="pwd-file">${esc(fileName)}</p>
+        <p class="pwd-hint">这是太阳紫微导出的加密命例备份（TYZW-CASEBOOK/1）。口令只在当前浏览器内用于本次解密，不会上传，也不会保存。</p>
+        <input id="pwd-input" type="password" maxlength="256" autocomplete="current-password" spellcheck="false" placeholder="导出这份备份时设置的口令" />
+        <p class="pwd-error"${initialError ? '' : ' hidden'}>${esc(initialError)}</p>
+        <div class="pwd-actions">
+          <button type="button" class="btn ghost" data-pwd-cancel>取消</button>
+          <button type="submit" class="btn primary">解密并导入</button>
+        </div>
+      </form>`;
+    document.body.append(overlay);
+
+    const form = overlay.querySelector<HTMLFormElement>('form')!;
+    const input = overlay.querySelector<HTMLInputElement>('#pwd-input')!;
+    const error = overlay.querySelector<HTMLElement>('.pwd-error')!;
+    let settled = false;
+    const close = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+      resolve(value);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close(null);
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    overlay.querySelector('[data-pwd-cancel]')?.addEventListener('click', () => close(null));
+    overlay.addEventListener('mousedown', (e) => {
+      if (e.target === overlay) close(null);
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const value = input.value;
+      if (!value) {
+        error.hidden = false;
+        error.textContent = '请输入备份口令。';
+        input.focus();
+        return;
+      }
+      close(value);
+    });
+    input.focus();
+  });
+}
+
+async function parseTyzwWithPrompt(
+  fileName: string,
+  buffer: ArrayBuffer,
+): Promise<TyzwParseResult | null> {
+  let lastError = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const password = await askTyzwPassword(fileName, lastError);
+    if (password === null) return null;
+    try {
+      // Worker transfer detaches the buffer, so each attempt gets its own copy.
+      return await parseTyzwInWorker(fileName, buffer.slice(0), password);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!/口令不正确/.test(message)) throw err;
+      lastError = message;
+    }
+  }
+  throw new Error(lastError || '备份口令不正确。');
+}
+
+function combineParser(
+  prior: SingleParser | 'mixed' | 'none',
+  batch: Set<SingleParser>,
+): SourceParser {
+  const all = new Set<SingleParser>(batch);
+  if (prior === 'mixed') return 'mixed';
+  if (prior !== 'none') all.add(prior);
+  if (all.size === 1) return [...all][0];
+  return all.size === 0 ? 'wenmo-mlk' : 'mixed';
+}
+
 async function handleFiles(fileList: FileList | File[]): Promise<void> {
   const files = Array.from(fileList);
   if (!files.length || state.busy) return;
@@ -558,29 +657,56 @@ async function handleFiles(fileList: FileList | File[]): Promise<void> {
   const warnings: string[] = [];
   let added = 0;
   let firstNewId: string | null = null;
+  const priorParser: SingleParser | 'mixed' | 'none' =
+    state.subjects.length === 0 ? 'none' : state.parser;
+  const batchParsers = new Set<SingleParser>();
 
   for (const file of files) {
     try {
       const buffer = await file.arrayBuffer();
-      const result = await parseMlkInWorker(file.name, buffer);
-      if (result.subjects.length === 0) {
-        errors.push(`${file.name}：未解析出命例（${result.warnings[0] ?? '未识别到有效命例'}）`);
+      const looksTyzw = isTyzwBytes(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 24)));
+      let subjects: Subject[];
+      let fileWarnings: string[];
+      let groups: WenmoMlkGroup[] | null = null;
+      let parser: SingleParser;
+
+      if (looksTyzw) {
+        const result = await parseTyzwWithPrompt(file.name, buffer);
+        if (!result) {
+          errors.push(`${file.name}：已取消输入备份口令`);
+          continue;
+        }
+        subjects = result.subjects;
+        fileWarnings = result.warnings;
+        parser = 'taiyang-tyzw';
+      } else {
+        const result: WenmoParseResult = await parseMlkInWorker(file.name, buffer);
+        subjects = result.subjects;
+        fileWarnings = result.warnings;
+        groups = result.structure.groups;
+        parser = 'wenmo-mlk';
+      }
+
+      if (subjects.length === 0) {
+        errors.push(`${file.name}：未解析出命例（${fileWarnings[0] ?? '未识别到有效命例'}）`);
         continue;
       }
-      if (firstNewId === null) firstNewId = result.subjects[0].id;
+      if (firstNewId === null) firstNewId = subjects[0].id;
       // avoid id collisions if the same file is imported twice
       const existing = new Set(state.subjects.map((x) => x.id));
-      for (const subject of result.subjects) {
+      for (const subject of subjects) {
         if (existing.has(subject.id)) {
           subject.id = `subj_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
         }
         state.subjects.push(subject);
         existing.add(subject.id);
       }
-      added += result.subjects.length;
-      if (result.structure.groups.length) state.groups = result.structure.groups;
+      added += subjects.length;
+      batchParsers.add(parser);
+      state.parser = combineParser(priorParser, batchParsers);
+      if (groups && groups.length) state.groups = groups;
       state.fileName = state.fileName ? `${state.fileName}、${file.name}` : file.name;
-      warnings.push(...result.warnings.map((w) => `${file.name}：${w}`));
+      warnings.push(...fileWarnings.map((w) => `${file.name}：${w}`));
     } catch (err) {
       errors.push(`${file.name}：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -599,7 +725,7 @@ async function handleFiles(fileList: FileList | File[]): Promise<void> {
   } else {
     state.message = {
       kind: 'error',
-      text: errors.join('；') || '没有解析到命主，请确认文件来自文墨天机「导出命例库」。',
+      text: errors.join('；') || '没有解析到命主，请确认文件是文墨天机导出的 .mlk 命例库或太阳紫微导出的 .tyzw 加密备份。',
     };
   }
   render();
@@ -609,7 +735,7 @@ async function handleFiles(fileList: FileList | File[]): Promise<void> {
 
 function requireSubjects(): Subject[] | null {
   if (state.subjects.length === 0) {
-    setMessage('error', '当前没有命主可导出，请先导入 .mlk 文件。');
+    setMessage('error', '当前没有命主可导出，请先导入 .mlk 或 .tyzw 文件。');
     return null;
   }
   return state.subjects;
@@ -620,7 +746,7 @@ function exportPack(): void {
   if (!subjects) return;
   const pack = buildCasepack(subjects, {
     sourceFileName: state.fileName,
-    parser: 'wenmo-mlk',
+    parser: state.parser,
   });
   downloadText(`随缘测命例包-${fileStamp()}.json`, casepackToJson(pack), 'application/json');
   setMessage(
@@ -668,6 +794,7 @@ function clearAll(): void {
   state.groups = [];
   state.query = '';
   state.importWarnings = [];
+  state.parser = 'wenmo-mlk';
   state.message = { kind: 'info', text: '已清空当前工作区。' };
   clearWorkspace();
   render();

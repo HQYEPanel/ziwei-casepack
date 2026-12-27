@@ -509,6 +509,21 @@ export function buildSubjectsFromRows(
 }
 
 /**
+ * Map one raw Wenmo row to a Subject. Exposed so other importers that embed
+ * the original Wenmo row (e.g. Taiyang `.tyzw` backups) can reuse the exact
+ * same conversion when their own client could not place the birth.
+ */
+export function wenmoRowToSubject(
+  row: RawWenmoRow,
+  fileName?: string,
+): { subject: Subject | null; warnings: string[] } {
+  const warnings: string[] = [];
+  const ctx: MapRowContext = { fileName, now: new Date().toISOString(), warnings };
+  const subject = mapRowToSubject(row, ctx);
+  return { subject, warnings };
+}
+
+/**
  * Parse a Wenmo .mlk byte buffer. Accepts plaintext JSON arrays too
  * (useful for tests and handcrafted fixtures).
  */

@@ -4,21 +4,28 @@
  *
  *   ziwei-casepack <file.mlk ...> --format casepack -o <dir|file>
  *   ziwei-casepack <file.mlk> --format csv|json|markdown --stdout
+ *   ziwei-casepack <file.tyzw> --password <口令> -f casepack -o 命例包.json
  *
- * Decryption is performed locally (lzma-purejs + crypto-js DES-ECB);
+ * Decryption is performed locally (lzma-purejs + crypto-js DES-ECB for .mlk,
+ * node:crypto PBKDF2 + AES-256-GCM for Taiyang .tyzw backups);
  * nothing is uploaded anywhere.
  */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
 import {
   buildCasepack,
   casepackToJson,
+  isTyzwBytes,
+  parseTyzwWithDeps,
   parseWenmoMlkWithDeps,
   subjectsToCsv,
   subjectsToMarkdown,
   type Subject,
+  type TyzwCryptoDeps,
+  type TyzwParseResult,
   type WenmoCryptoDeps,
   type WenmoParseResult,
 } from '@ziwei-casepack/core';
@@ -43,6 +50,22 @@ const cryptoDeps: WenmoCryptoDeps = {
   },
 };
 
+const tyzwCryptoDeps: TyzwCryptoDeps = {
+  pbkdf2Sha256: (password, salt, iterations, keyLength) =>
+    new Uint8Array(
+      crypto.pbkdf2Sync(Buffer.from(password), Buffer.from(salt), iterations, keyLength, 'sha256'),
+    ),
+  aesGcmDecrypt: (key, iv, ciphertextAndTag, aad) => {
+    const data = Buffer.from(ciphertextAndTag);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(key), Buffer.from(iv));
+    decipher.setAAD(Buffer.from(aad));
+    decipher.setAuthTag(data.subarray(data.length - 16));
+    return new Uint8Array(
+      Buffer.concat([decipher.update(data.subarray(0, data.length - 16)), decipher.final()]),
+    );
+  },
+};
+
 type Format = 'casepack' | 'json' | 'csv' | 'markdown';
 
 interface Args {
@@ -51,6 +74,8 @@ interface Args {
   out?: string;
   stdout: boolean;
   help: boolean;
+  password?: string;
+  passwordFile?: string;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -63,6 +88,10 @@ function parseArgs(argv: string[]): Args {
       args.stdout = true;
     } else if (a === '-o' || a === '--out') {
       args.out = argv[++i];
+    } else if (a === '--password') {
+      args.password = argv[++i];
+    } else if (a === '--password-file') {
+      args.passwordFile = argv[++i];
     } else if (a === '-f' || a === '--format') {
       const f = (argv[++i] ?? '').toLowerCase();
       if (f === 'casepack' || f === 'json' || f === 'csv' || f === 'markdown' || f === 'md') {
@@ -82,21 +111,25 @@ function parseArgs(argv: string[]): Args {
 function printHelp(): void {
   console.log(
     [
-      'ziwei-casepack — 在本地把文墨天机 .mlk 命例库解析为命例包 / CSV / JSON / Markdown',
+      'ziwei-casepack — 在本地把文墨天机 .mlk / 太阳紫微 .tyzw 命例解析为命例包 / CSV / JSON / Markdown',
       '',
       '用法：',
       '  ziwei-casepack <文件.mlk ...> [选项]',
+      '  ziwei-casepack <文件.tyzw> --password <备份口令> [选项]',
       '',
       '选项：',
       '  -f, --format <casepack|json|csv|markdown>  输出格式（默认 casepack）',
       '  -o, --out <路径>                           输出文件或目录（多文件时按源文件名分别输出）',
       '      --stdout                               直接打印到标准输出（适合单文件）',
+      '      --password <口令>                      太阳紫微 .tyzw 的备份口令（也可用环境变量 ZIWEI_TYZW_PASSWORD）',
+      '      --password-file <文件>                 从文件首行读取 .tyzw 备份口令',
       '  -h, --help                                 显示帮助',
       '',
       '示例：',
       '  ziwei-casepack 命例库.mlk -f casepack -o 随缘测命例包.json',
       '  ziwei-casepack 命例库.mlk -f csv --stdout > 命例.csv',
       '  ziwei-casepack *.mlk -f markdown -o exports/',
+      '  ziwei-casepack 太阳紫微命例.tyzw --password 备份口令 -f casepack -o 随缘测命例包.json',
     ].join('\n'),
   );
 }
@@ -111,12 +144,17 @@ function isDirTarget(p: string): boolean {
   return existsSync(p) && statSync(p).isDirectory();
 }
 
-function formatOutput(format: Format, subjects: Subject[], sourceName: string): string {
+function formatOutput(
+  format: Format,
+  subjects: Subject[],
+  sourceName: string,
+  parser: 'wenmo-mlk' | 'taiyang-tyzw',
+): string {
   if (format === 'casepack') {
     return casepackToJson(
       buildCasepack(subjects, {
         sourceFileName: sourceName,
-        parser: 'wenmo-mlk',
+        parser,
       }),
     );
   }
@@ -141,6 +179,59 @@ function summarize(name: string, result: WenmoParseResult): void {
   if (result.warnings.length > 6) {
     console.error(`     ! …另有 ${result.warnings.length - 6} 条提示`);
   }
+}
+
+function summarizeTyzw(name: string, result: TyzwParseResult): void {
+  const s = result.structure;
+  const tag = s.subjectCount === 0 ? '[warn]' : '[ok]';
+  console.error(
+    `${tag} ${name}: ${s.subjectCount} 条命主（太阳紫微备份 ${s.formatVersion}，共 ${s.caseCount} 条命例，跳过 ${s.skippedCases} 条，附件 ${s.attachmentCount} 个${
+      s.recoveredFromArchive ? `，依文墨原字段恢复 ${s.recoveredFromArchive} 条` : ''
+    }${s.unresolvedBirthCount ? `，${s.unresolvedBirthCount} 条生辰待核验` : ''}）`,
+  );
+  for (const w of result.warnings.slice(0, 6)) console.error(`     ! ${w}`);
+  if (result.warnings.length > 6) {
+    console.error(`     ! …另有 ${result.warnings.length - 6} 条提示`);
+  }
+}
+
+function resolveTyzwPassword(args: Args): string | null {
+  if (args.password !== undefined) return args.password;
+  if (args.passwordFile) {
+    try {
+      return readFileSync(args.passwordFile, 'utf8').replace(/\r?\n$/, '');
+    } catch (err) {
+      throw new Error(
+        `无法读取口令文件 ${args.passwordFile}：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  const env = process.env.ZIWEI_TYZW_PASSWORD;
+  return env && env.length ? env : null;
+}
+
+function emitOutput(
+  args: Args,
+  file: string,
+  name: string,
+  format: Format,
+  subjects: Subject[],
+  parser: 'wenmo-mlk' | 'taiyang-tyzw',
+  outIsDir: boolean,
+  multi: boolean,
+): void {
+  const output = formatOutput(format, subjects, name, parser);
+  if (args.stdout || (!args.out && !multi)) {
+    process.stdout.write(output);
+    return;
+  }
+  if (!args.out) return;
+  const target = outIsDir
+    ? join(args.out, `${basename(file, extname(file))}${extFor(format)}`)
+    : args.out;
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, output, 'utf8');
+  console.error(`[write] ${target}`);
 }
 
 async function main(): Promise<void> {
@@ -173,9 +264,52 @@ async function main(): Promise<void> {
 
   for (const file of args.files) {
     const name = basename(file);
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(readFileSync(file));
+    } catch (err) {
+      console.error(`[error] ${name}: ${err instanceof Error ? err.message : String(err)}`);
+      process.exitCode = 1;
+      continue;
+    }
+
+    // Taiyang Ziwei encrypted backup: detected by extension or the magic header.
+    if (extname(file).toLowerCase() === '.tyzw' || isTyzwBytes(bytes)) {
+      let password: string | null;
+      try {
+        password = resolveTyzwPassword(args);
+      } catch (err) {
+        console.error(`[error] ${name}: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 1;
+        continue;
+      }
+      if (!password) {
+        console.error(
+          `[error] ${name}: 这是太阳紫微加密命例备份，需要备份口令。请用 --password <口令>、--password-file <文件> 或环境变量 ZIWEI_TYZW_PASSWORD 提供。`,
+        );
+        process.exitCode = 1;
+        continue;
+      }
+      try {
+        const result = await parseTyzwWithDeps(bytes, password, tyzwCryptoDeps, {
+          fileName: name,
+        });
+        summarizeTyzw(name, result);
+        if (result.subjects.length === 0) {
+          process.exitCode = 1;
+          console.error(`[warn] ${name}: 备份里没有可转换的命例，未输出文件。`);
+          continue;
+        }
+        emitOutput(args, file, name, args.format, result.subjects, 'taiyang-tyzw', outIsDir, multi);
+      } catch (err) {
+        console.error(`[error] ${name}: ${err instanceof Error ? err.message : String(err)}`);
+        process.exitCode = 1;
+      }
+      continue;
+    }
+
     let result: WenmoParseResult;
     try {
-      const bytes = new Uint8Array(readFileSync(file));
       result = await parseWenmoMlkWithDeps(bytes, cryptoDeps, { fileName: name });
     } catch (err) {
       console.error(`[error] ${name}: ${err instanceof Error ? err.message : String(err)}`);
@@ -194,21 +328,7 @@ async function main(): Promise<void> {
       continue;
     }
 
-    const output = formatOutput(args.format, result.subjects, name);
-
-    if (args.stdout || (!args.out && !multi)) {
-      process.stdout.write(output);
-      continue;
-    }
-
-    if (!args.out) continue;
-
-    const target = outIsDir
-      ? join(args.out, `${basename(file, extname(file))}${extFor(args.format)}`)
-      : args.out;
-    mkdirSync(dirname(target), { recursive: true });
-    writeFileSync(target, output, 'utf8');
-    console.error(`[write] ${target}`);
+    emitOutput(args, file, name, args.format, result.subjects, 'wenmo-mlk', outIsDir, multi);
   }
 }
 

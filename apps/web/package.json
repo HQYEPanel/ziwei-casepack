@@ -1,9 +1,9 @@
 {
   "name": "@ziwei-casepack/web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Local-only web tool: parse Wenmo Tianji .mlk, write notes, export Suiyuan Ce case packs.",
+  "description": "Local-only web tool: parse Wenmo .mlk / Taiyang .tyzw cases, write notes, export Suiyuan Ce case packs.",
   "license": "MIT",
   "scripts": {
     "dev": "vite --port 5188",

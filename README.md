@@ -3,13 +3,13 @@
 [![CI](https://github.com/HQYEPanel/ziwei-casepack/actions/workflows/ci.yml/badge.svg)](https://github.com/HQYEPanel/ziwei-casepack/actions/workflows/ci.yml)
 [![在线试用](https://img.shields.io/badge/在线试用-GitHub%20Pages-2ea44f)](https://hqyepanel.github.io/ziwei-casepack/)
 
-在本地解析文墨天机导出的 `.mlk` 命例库，整理成统一命主档案（出生资料 + 来源备注 + 论命笔记 + 标签），再导出为 **随缘测命例包**、CSV、JSON、Markdown。
+在本地解析**文墨天机**导出的 `.mlk` 命例库与**太阳紫微**导出的 `.tyzw` 加密命例备份，整理成统一命主档案（出生资料 + 来源备注 + 论命笔记 + 标签），再导出为 **随缘测命例包**、CSV、JSON、Markdown。
 
-**核心原则：文件只在本地解析，不上传。** 网页版纯前端在浏览器（Web Worker）里完成 LZMA + DES 解密，没有后端；桌面版与 CLI 同样零网络。
+**核心原则：文件与口令只在本地使用，不上传。** 网页版纯前端在浏览器（Web Worker）里完成 `.mlk` 的 LZMA + DES 解密，以及 `.tyzw` 的 PBKDF2 + AES-256-GCM 解密，没有后端；桌面版与 CLI 同样零网络。
 
 **在线试用（纯前端、本地解密）**：<https://hqyepanel.github.io/ziwei-casepack/> — 由 GitHub Pages 托管 `apps/web/dist`。
 
-仓库名 `ziwei-casepack` 为中性名，不包含文墨天机的安装包、图标或二进制。
+仓库名 `ziwei-casepack` 为中性名，不包含文墨天机或太阳紫微的安装包、图标或二进制。
 
 ---
 
@@ -19,13 +19,14 @@
 wenmo-mlk/ (本仓库 ziwei-casepack)
 ├─ packages/core/        纯 TS 解析与导出库（浏览器 / Node / Deno 通用，零 Node 内置依赖）
 │   ├─ src/ident.ts      .mlk 文件识别（magic 0x1000005d / 首字节 0x5d）
-│   ├─ src/mlk.ts        LZMA → DES → 自定义 base64 → LZMA → JSON；行过滤、字段映射
+│   ├─ src/mlk.ts        .mlk：LZMA → DES → 自定义 base64 → LZMA → JSON；行过滤、字段映射
+│   ├─ src/tyzw.ts       .tyzw：PBKDF2-HMAC-SHA256 + AES-256-GCM 解密；太阳紫微备份字段映射
 │   ├─ src/birth.ts      公历 / 农历 / 四柱换算（lunar-javascript）
 │   ├─ src/casepack.ts   suiyuan-casepack v1 构建与版本校验
 │   ├─ src/exporters.ts  CSV / Markdown / JSON 导出
-│   └─ test/             13 个单元测试 + 脱敏夹具（wenmo-2cases.mlk / wenmo-3cases.mlk）
+│   └─ test/             15 个单元测试 + 脱敏夹具（wenmo-2cases.mlk / wenmo-3cases.mlk；.tyzw 用合成数据现场加密）
 ├─ apps/web/             纯前端网页版（Vite + 原生 TS，无框架）
-├─ apps/cli/             CLI：ziwei-casepack <file.mlk> -f casepack|json|csv|markdown
+├─ apps/cli/             CLI：ziwei-casepack <file.mlk|file.tyzw> -f casepack|json|csv|markdown
 ├─ apps/desktop/         Tauri 2 桌面壳（复用 apps/web 构建产物）
 └─ THIRD_PARTY_NOTICES.md / LICENSE (MIT)
 ```
@@ -36,7 +37,7 @@ wenmo-mlk/ (本仓库 ziwei-casepack)
 
 ```bash
 pnpm install          # 安装依赖
-pnpm test             # core 单元测试（13 项）
+pnpm test             # core 单元测试（15 项）
 pnpm build            # 构建 core → cli → web（不触发桌面打包）
 ```
 
@@ -50,14 +51,14 @@ pnpm --filter @ziwei-casepack/web preview   # 本地预览 dist
 
 功能：
 
-1. 拖入或选择 `.mlk`（可多选累加），Web Worker 内本地解密，不产生网络请求。
+1. 拖入或选择 `.mlk` / `.tyzw`（可多选累加），Web Worker 内本地解密，不产生网络请求。`.tyzw` 会弹出备份口令输入框（口令只用于当次解密，不保存；输错会带着错误提示重新输入，最多 3 次）。
 2. 左侧命主列表（可搜索姓名 / 标签 / 分类），右侧核对生辰、来源备注、原始字段。
 3. **论命笔记 A+B 混合**：
    - 自由模式：一个 Markdown 文本框；
    - 小节模板：格局印象 / 性格 / 事业 / 婚姻感情 / 健康 / 用神建议 / 应验记录。
    - 两种模式共用 `notes.shared` 一个字段，模板内容以 `## 标题` 形式存成 Markdown，切换不丢内容；无法识别的旧内容自动保留在「其他」。
 4. 编辑自动保存在浏览器 `localStorage`（`ziwei-casepack.workspace.v1`），可随时「清空」。
-5. 导出：**随缘测命例包 JSON**、CSV（UTF-8 BOM）、JSON（完整命主数组）、Markdown 档案。
+5. 导出：**随缘测命例包 JSON**、CSV（UTF-8 BOM）、JSON（完整命主数组）、Markdown 档案。命例包的 `source.parser` 记录来源（`wenmo-mlk` / `taiyang-tyzw` / 混合导入时为 `mixed`）。
 
 ### 2.2 CLI
 
@@ -70,7 +71,14 @@ pnpm cli -- 命例库.mlk -f csv --stdout > 命例.csv
 pnpm cli -- 命例库.mlk -f json -o 命例.json
 pnpm cli -- 命例库.mlk -f markdown -o 命例档案.md
 pnpm cli -- *.mlk -f casepack -o exports/     # 多文件按源文件名输出到目录
+
+# 太阳紫微加密命例备份 .tyzw（需要导出时设置的备份口令）
+pnpm cli -- 太阳紫微命例-2026-12-27.tyzw --password 备份口令 -f casepack -o 随缘测命例包.json
+ZIWEI_TYZW_PASSWORD=备份口令 pnpm cli -- 太阳紫微命例-2026-12-27.tyzw -f csv --stdout > 命例.csv
+pnpm cli -- 太阳紫微命例-2026-12-27.tyzw --password-file pwd.txt -f markdown -o 命例档案.md
 ```
+
+`.tyzw` 的口令来源优先级：`--password` → `--password-file`（读取文件首行）→ 环境变量 `ZIWEI_TYZW_PASSWORD`；都没有时报错退出（退出码 1）。`--password` 会进入 shell 历史，介意的话请用 `--password-file` 或环境变量。文件类型按扩展名或首行 `TYZW-CASEBOOK/` 标识自动识别，`.mlk` 与 `.tyzw` 可以在同一条命令里混合处理。
 
 构建后也可直接 `node apps/cli/dist/cli.js ...` 或 `npm link` 后使用 `ziwei-casepack` 命令。
 
@@ -96,7 +104,7 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
   "formatVersion": 1,
   "schema": "subject-v1",
   "exportedAt": "2026-12-24T13:00:00.000Z",
-  "producer": { "name": "ziwei-casepack", "version": "0.1.0" },
+  "producer": { "name": "ziwei-casepack", "version": "0.2.0" },
   "source": { "fileName": "wenmo-3cases.mlk", "parser": "wenmo-mlk" },
   "counts": { "subjects": 4, "needsReview": 0 },
   "subjects": [
@@ -124,7 +132,7 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 - `format` 必须为 `suiyuan-casepack`，否则按普通 JSON / 拒绝处理；
 - `formatVersion` 高于读取方支持版本（当前 `1`）时拒绝导入并提示升级随缘测；
 - `schema` 必须为 `subject-v1`；
-- `source.raw`、`source.warnings` 只用于追溯，不参与排盘。
+- `source.raw`、`source.warnings`、`source.extras` 只用于追溯，不参与排盘；`source.format` 为 `wenmo-mlk` 或 `taiyang-tyzw`，`source.extras` 目前仅在 `.tyzw` 附件存在时携带 `attachments` 原始数据。
 
 ### 随缘测侧如何导入
 
@@ -161,19 +169,50 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 | — | `notes.shared` | 命理师自己的总结（A+B 混合 Markdown） |
 | — | `source.raw` | 原始解密行完整保留 |
 
-## 5. 已实测验证
+## 5. 太阳紫微 .tyzw 加密备份 → 统一命主字段映射
+
+太阳紫微「导出加密命例」生成 `.tyzw`（本工具只读，不写回）。容器格式从客户端自身的备份模块确认，并用真实导出验证：
+
+```
+第 1 行：TYZW-CASEBOOK/1
+第 2 行：base64( salt[16] || iv[12] || AES-256-GCM 密文 || tag[16] )
+密钥   ：PBKDF2-HMAC-SHA256(口令.normalize('NFC'), salt, 600000, 32 字节)
+AAD    ：TYZW-CASEBOOK/1（UTF-8）
+明文   ：UTF-8 JSON { version: 1, groups, cases, mine, auto, attachments? }
+```
+
+口令是导出时自己设置的（至少 8 个字符）。这是 AES-256-GCM 认证加密，没有口令无法解密也不存在后门；本工具不保存口令，网页版只在当前浏览器 Worker 内存中使用。
+
+| 太阳紫微记录字段 | 命主档案 `Subject` | 说明 |
+|---|---|---|
+| `name` / `gender` | `name` / `gender` | `女`=female，否则 male |
+| `group` | `category` + 可选 `tags` | 家人/朋友/同学/同事/客户/名人/占卜/紫占/其他/学习 映射到标准分类；其余自定义分组归「其他」并保留原名到 `tags` + warning |
+| `note` | `remark` / `birth.note` | 与 `.mlk` 同一归一规则：`无` 等占位值归一为空，去首尾空格 |
+| `date` + `time` | 公历 `solarDate/solarHour/solarMinute` + 农历/四柱 | 备份里的 `date/time` 是钟表时间（真太阳时/夏令时是排盘时才应用的开关），直接作为公历生辰；`time` 支持 `HH:mm` / `HH:mm:ss` |
+| `ziweiInput`（`mode='lunar'` 且 `date` 与 `date` 相同） | 农历字段 + 换算公历 | 保留用户的农历输入（含 `leap` 闰月标记），换算后若与备份 `date` 不一致，则按公历 `date/time` 读取并提示 |
+| `longitude` / `timezone` / `trueSolar` | `birth.longitude` / `birth.timezone` / `birth.useSolarTime` | 时区偏移映射为 IANA 名（8→Asia/Shanghai、9→Asia/Tokyo、7→Asia/Bangkok、5.5→Asia/Kolkata、0→UTC），其余提示后按 Asia/Shanghai |
+| `wenmoHourOnly` | — | 原文墨记录只精确到时辰时，太阳紫微保存为「时辰中点:00」（如 06:00）；本工具按同一时刻读取并写 warning |
+| `unknownTime` / `date=''` + `wenmoArchive` | 恢复生辰 | 太阳紫微不接受 1900 年前生辰（如 1867/1887/1893），备份用 `wenmoPendingBirth` 说明原因并保留文墨原始行；本工具按 §4 规则恢复并写 warning（不标待核验） |
+| `unknownTime` / `date=''` 且无可用 `wenmoArchive` | `needsReview=true` | `birthSummary` 显示「生辰待核验（原因）」或「时辰未知（公历 YYYY-MM-DD）」 |
+| `attachments[].values.note` | `notes.shared` | 太阳紫微的笔记文本；只剩自动生成的 `〔时间 · 模式 · 盘型〕` 标题时视为空笔记 |
+| `attachments[].values.*` 其他 | `source.extras.attachment` | 手写批注（`*.ink` / `*.markers`）、笔记版本 `noteVersions`、截图元数据 `noteChart` 仅保留追溯，不参与排盘 |
+| `mine` | 追加为命主 + 标签「本人」 | 备份里的「我的命盘」如存在会一并导出 |
+| 原始记录 | `source.raw` | 完整保留，`source.format='taiyang-tyzw'` |
+
+## 6. 已实测验证
 
 在本机执行并通过：
 
-- `pnpm test`：core 13/13 通过（解密解析两份 `.mlk` 夹具、非法文件、解密失败降级、三类 `bi` 解析、公农历互转、四柱反查候选、闰月查询、闰月提示与四柱录入回流、非法公历日期拒绝、CSV 公式注入防护、命例包构建与版本校验、CSV/Markdown 导出）。
+- `pnpm test`：core 15/15 通过（解密解析两份 `.mlk` 夹具、非法文件、解密失败降级、三类 `bi` 解析、公农历互转、四柱反查候选、闰月查询、闰月提示与四柱录入回流、非法公历日期拒绝、CSV 公式注入防护、命例包构建与版本校验、CSV/Markdown 导出；`.tyzw` 合成加密往返、字段映射、1900 年前文墨原字段恢复、笔记附件、错误口令/坏头/截断拒绝）。
 - 真实样本核验（2026-12-27，189 条命例的 `.mlk`）：189 条全部解析，`ct=1` 182 条、`ct=2` 7 条；含 1867、1887、1893 等 1900 年前生辰也可换算。与「太阳紫微」导入同一 `.mlk` 的 189 条逐字段对照：分组、性别、时辰全部一致，日期/时刻 186/189 一致（剩余 3 条为对方不支持的 1900 年前生辰），文字差异仅为姓名尾部空格与占位备注「无」的处理。
+- 真实 `.tyzw` 核验（2026-12-27，口令解密，190 条命例 + 17 个分组 + 1 条笔记附件）：`190` 条全部解析（公历 182、农历 8），`needsReview=0`；太阳紫微未保存日期的 3 条 1900 年前记录（1867、1887、1893）全部由 `wenmoArchive` 恢复（`recoveredFromArchive=3`、`unresolvedBirthCount=0`）；6 条 `wenmoHourOnly` 记录按保存的时辰中点读取并写 warning；仅有自动时间标题的附件笔记正确视为空。按文墨原始行 id 与同一 `.mlk` 的 189 条逐字段比对（姓名、性别、公历时刻、历法、农历、四柱）：**189/189 完全一致**；备份另含 1 条太阳紫微本地新建命例。
 - `pnpm build`：core、cli、web 均构建成功。
 - CLI：`wenmo-3cases.mlk` 输出 4 条命主（含 1 条 `ta=14` 自定义分组警告），`wenmo-2cases.mlk` 输出 1 条（跳过 1 行分组配置）。
-- 网页版无头浏览器 E2E：上传 `.mlk` → 列表显示 4 条 → 改姓名/标签/备注 → 小节模板编辑 → 切回自由模式 Markdown 完整 → 导出命例包/CSV/Markdown 内容校验通过 → 刷新页面后编辑仍在。
+- 网页版无头浏览器 E2E：上传 `.mlk` → 列表显示 4 条 → 改姓名/标签/备注 → 小节模板编辑 → 切回自由模式 Markdown 完整 → 导出命例包/CSV/Markdown 内容校验通过 → 刷新页面后编辑仍在。`.tyzw` E2E（合成样本）：上传 → 弹出备份口令框 → 错误口令提示并重新弹窗 → 正确口令后列表显示 3 条 → 恢复条与笔记附件展示正确 → 导出命例包 `source.parser=taiyang-tyzw` → 刷新后仍可导出。
 - 跨项目联调：独立工具生成的命例包交给随缘测 `parseImportFile` 解析，得到 `format=suiyuan-casepack`、4 条草稿，备注、总结、标签、生辰字段完整；`formatVersion=2` 被 `newerFormatVersion` 拒绝；CSV 模板新增列解析正常。
 - 随缘测：`apps/web` `tsc --noEmit` 通过；`normalizeZiweiChartCase` 保留 1600 字备注、去除重复标签、旧记录无 `summary/tags` 仍可读取，导出 payload 包含新字段。
 
-## 6. 已知限制
+## 7. 已知限制
 
 1. **农历闰月不在解析端处理**：实测文墨导出农历记录时不保留闰月标记（闰六月十七与六月十七导出逐字段相同），`ry` 恒为 `"2"`。本工具按 `bi` 字面日期/月份换算，闰月排盘方式由排盘端设置决定（文墨自己在「设置 → 闰月本命盘」里有 视为本月 / 视为下月 / 月中分界 三种）；当年恰有同月闰月时只追加一条提示 warning，不标 `needsReview`。需要精确闰月命例时用公历日期录入即可。
 2. **四柱 `ct=3` 仍为 experimental**：实测文墨「四柱」录入保存时已反推为农历日期（`ct=2`），导出中未出现 `ct=3`；该分支仅作兼容保留（四柱 60 年一循环，取最近候选并标 `needsReview`），待真实 `ct=3` 样本确认 `bi` 格式。
@@ -182,13 +221,17 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 5. **自定义分组**：`ta=8~14` 目前归入「其他」，分组配置行里的自定义名称只被提取到 `structure.groups`，暂不映射为随缘测分类。
 6. **桌面版**：本机缺 Rust 工具链，Tauri 壳未实际构建，见 §2.3。
 7. 随缘测侧「分系统点评 `notes.bySystem`」暂未落库，只随命例包保留。
+8. **`.tyzw` 需要备份口令**：PBKDF2-HMAC-SHA256 600,000 次 + AES-256-GCM，口令丢失无法恢复；本工具不保存口令。PBKDF2 在浏览器 Worker 中约 0.3–1 秒完成。
+9. **`.tyzw` 仅支持 `TYZW-CASEBOOK/1`**：高版本头直接拒绝并提示；备份里的 `auto`、`zoneCountry`、`manualLon`、`dst`、`saveRecord` 不映射，保留在 `source.raw`；`dst=true` 只写提示（BirthProfile 无夏令时字段）。
+10. **太阳紫微 1900–2100 以外的生辰**：备份里这类记录的 `date/time` 为空，本工具靠备份内的文墨原始行 `wenmoArchive` 恢复；如果记录不是从文墨导入（没有 `wenmoArchive`），只能保持待核验。
+11. **太阳紫微四柱录入（`ziweiInput.mode='pillars'`）与 `cycleYear=true` 未实测**：遇到时按备份保存的公历 `date/time` 读取；`mine`（我的命盘）若存在会一并导出并加标签「本人」。
 
-## 7. 反馈与贡献
+## 8. 反馈与贡献
 
-- Bug / 新格式样本：请附上「文墨客户端版本、导出方式、能否解密、脱敏后的命例包或 `.mlk`」。
-- 提交测试夹具前请务必脱敏或使用合成数据，不要提交真实客户姓名与生辰。
+- Bug / 新格式样本：请附上「客户端版本、导出方式、能否解密、脱敏后的命例包、`.mlk` 或合成口令的 `.tyzw`」。**不要**在 issue 里贴真实口令或未脱敏的命例备份。
+- 提交测试夹具前请务必脱敏或使用合成数据，不要提交真实客户姓名与生辰；`.tyzw` 单测用现场生成的合成加密数据，不提交真实备份。
 - 代码风格：TypeScript strict；core 不引入 Node 专属 API；提交前运行 `pnpm test && pnpm build`。
 
-## 8. 许可
+## 9. 许可
 
 MIT，见 [LICENSE](./LICENSE)；第三方组件见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

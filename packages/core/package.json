@@ -1,8 +1,8 @@
 {
   "name": "@ziwei-casepack/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "Local Wenmo Tianji .mlk parser and portable Ziwei case pack builder.",
+  "description": "Local Wenmo Tianji .mlk and Taiyang Ziwei .tyzw parser and portable Ziwei case pack builder.",
   "license": "MIT",
   "homepage": "https://github.com/HQYEPanel/ziwei-casepack#readme",
   "repository": {
@@ -18,7 +18,10 @@
     "wenmo",
     "mlk",
     "casepack",
-    "紫微斗数"
+    "紫微斗数",
+    "tyzw",
+    "taiyang",
+    "太阳紫微"
   ],
   "engines": {
     "node": ">=18"
@@ -31,7 +34,9 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --import tsx --test test/*.test.ts"

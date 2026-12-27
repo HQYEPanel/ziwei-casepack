@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
+import nodeCrypto from 'node:crypto';
 
 const require = createRequire(import.meta.url);
 const lzmaPkg = require('lzma-purejs') as { decompressFile(input: Buffer): Buffer };
@@ -25,11 +26,15 @@ import {
   parseCasepackJson,
   parseLunarBi,
   parseSolarBi,
+  parseTyzwWithDeps,
   parseWenmoMlkWithDeps,
   subjectsToCsv,
   subjectsToMarkdown,
+  TYZW_FORMAT_VERSION,
+  TYZW_PBKDF2_ITERATIONS,
   validateCasepack,
 } from '../src/index.js';
+import type { TyzwCryptoDeps } from '../src/index.js';
 
 const WENMO_DES_KEY = '56965747';
 
@@ -403,4 +408,255 @@ test('CSV export neutralises formula injection but keeps negative numbers', () =
   assert.ok(csv.includes(`'+cmd|calc`));
   assert.ok(csv.includes(`'@tag`));
   assert.ok(csv.includes(',-120,')); // numeric longitude stays numeric
+});
+
+/* ------------------------------------------------- Taiyang .tyzw backups */
+
+function makeTyzwDeps(): TyzwCryptoDeps {
+  return {
+    pbkdf2Sha256: (password, salt, iterations, keyLength) =>
+      new Uint8Array(
+        nodeCrypto.pbkdf2Sync(Buffer.from(password), Buffer.from(salt), iterations, keyLength, 'sha256'),
+      ),
+    aesGcmDecrypt: (key, iv, ciphertextAndTag, aad) => {
+      const data = Buffer.from(ciphertextAndTag);
+      const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', Buffer.from(key), Buffer.from(iv));
+      decipher.setAAD(Buffer.from(aad));
+      decipher.setAuthTag(data.subarray(data.length - 16));
+      return new Uint8Array(
+        Buffer.concat([decipher.update(data.subarray(0, data.length - 16)), decipher.final()]),
+      );
+    },
+  };
+}
+
+/** Build a synthetic .tyzw container the same way the client's backup-crypto module does. */
+function sealTyzw(payload: unknown, password: string): Uint8Array {
+  const salt = Buffer.alloc(16, 0x5a);
+  const iv = Buffer.alloc(12, 0x3c);
+  const key = nodeCrypto.pbkdf2Sync(
+    Buffer.from(password.normalize('NFC'), 'utf8'),
+    salt,
+    TYZW_PBKDF2_ITERATIONS,
+    32,
+    'sha256',
+  );
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from(TYZW_FORMAT_VERSION, 'utf8'));
+  const ciphertext = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(payload), 'utf8')), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const packed = Buffer.concat([salt, iv, ciphertext, tag]);
+  return new TextEncoder().encode(`${TYZW_FORMAT_VERSION}\n${packed.toString('base64')}`);
+}
+
+const SYNTHETIC_TYZW_PAYLOAD = {
+  version: 1,
+  groups: ['家人', '客户', '名人', '自定义组'],
+  auto: false,
+  mine: {
+    id: 'mine-1',
+    name: '本人样本',
+    gender: '男',
+    date: '1990-05-15',
+    time: '12:00',
+    timezone: 8,
+    longitude: 120,
+    trueSolar: false,
+    dst: false,
+    group: '家人',
+    note: '',
+  },
+  cases: [
+    {
+      id: 'c1',
+      name: '公历样本',
+      gender: '男',
+      date: '1995-06-16',
+      time: '11:30',
+      timezone: 8,
+      longitude: 116.38333,
+      trueSolar: true,
+      dst: false,
+      group: '家人',
+      note: '无',
+    },
+    {
+      id: 'c2',
+      name: '农历样本',
+      gender: '女',
+      date: '1995-05-26',
+      time: '06:00',
+      timezone: 8,
+      longitude: 120,
+      trueSolar: false,
+      dst: false,
+      group: '客户',
+      note: '微信 abc',
+      wenmoHourOnly: true,
+      ziweiInput: {
+        mode: 'lunar',
+        date: '1995-05-26',
+        birth: { year: 1995, month: 4, day: 27 },
+        leap: false,
+        cycleYear: false,
+      },
+    },
+    {
+      // Taiyang refuses pre-1900 birthdays; the embedded Wenmo row still resolves.
+      id: 'c3',
+      name: '恢复样本',
+      gender: '女',
+      date: '',
+      time: '',
+      unknownTime: true,
+      wenmoPendingBirth: '生辰超出可识别范围（原值 1867-6-29 10）',
+      timezone: 8,
+      longitude: 120,
+      trueSolar: false,
+      dst: false,
+      group: '名人',
+      note: '备注',
+      wenmoArchive: {
+        bi: '1867-6-29 10',
+        ct: '2',
+        id: '260',
+        jd: '',
+        na: '恢复样本',
+        no: '备注',
+        ry: '2',
+        se: '2',
+        ta: '5',
+      },
+    },
+    {
+      // No date/time and no archive row -> flagged for review.
+      id: 'c4',
+      name: '未知样本',
+      gender: '男',
+      date: '',
+      time: '',
+      unknownTime: true,
+      wenmoPendingBirth: '生辰超出可识别范围（原值 1850-1-1 0）',
+      timezone: 8,
+      longitude: 120,
+      trueSolar: false,
+      dst: false,
+      group: '自定义组',
+      note: '',
+    },
+  ],
+  attachments: [
+    { id: 'c1', values: { note: '〔2026/12/27 17:16:12 · 三合 · 本命〕\n' } },
+    {
+      id: 'c2',
+      values: {
+        note: '〔2026/12/27 17:16:12 · 三合 · 本命〕\n\n## 验证\n有内容的笔记',
+        noteChart: { record: { id: 'c2' }, at: 1 },
+      },
+    },
+  ],
+};
+
+test('tyzw: decrypt, map cases, recover pre-1900 birth from wenmoArchive, keep note attachments', async () => {
+  const bytes = sealTyzw(SYNTHETIC_TYZW_PAYLOAD, 'test1234');
+  const result = await parseTyzwWithDeps(bytes, 'test1234', makeTyzwDeps(), {
+    fileName: 'sample.tyzw',
+  });
+  assert.equal(result.structure.formatVersion, TYZW_FORMAT_VERSION);
+  assert.equal(result.structure.fileSize, bytes.byteLength);
+  assert.equal(result.structure.caseCount, 5); // 4 cases + mine
+  assert.equal(result.structure.subjectCount, 5);
+  assert.equal(result.structure.skippedCases, 0);
+  assert.equal(result.structure.attachmentCount, 2);
+  assert.equal(result.structure.recoveredFromArchive, 1);
+  assert.equal(result.structure.unresolvedBirthCount, 1);
+  assert.deepEqual(result.structure.groups, ['家人', '客户', '名人', '自定义组']);
+
+  const byName = new Map(result.subjects.map((s) => [s.name, s]));
+
+  const solar = byName.get('公历样本')!;
+  assert.equal(solar.gender, 'male');
+  assert.equal(solar.category, 'family');
+  assert.equal(solar.remark, ''); // 占位备注「无」被过滤
+  assert.equal(solar.birth.calendarMode, 'solar');
+  assert.equal(solar.birth.solarDate, '1995-06-16');
+  assert.equal(solar.birth.solarHour, 11);
+  assert.equal(solar.birth.solarMinute, 30);
+  assert.equal(solar.birth.longitude, 116.38333);
+  assert.equal(solar.birth.useSolarTime, true);
+  assert.equal(solar.birth.timezone, 'Asia/Shanghai');
+  assert.equal(solar.needsReview, false);
+  assert.match(solar.birthSummary, /1995年6月16日 11:30（午时）/);
+  assert.equal(solar.source.format, 'taiyang-tyzw');
+  assert.equal(solar.source.fileName, 'sample.tyzw');
+  assert.equal(solar.notes.shared, ''); // heading-only note is dropped
+  assert.equal((solar.source.raw as Record<string, unknown>).time, '11:30');
+
+  const lunar = byName.get('农历样本')!;
+  assert.equal(lunar.gender, 'female');
+  assert.equal(lunar.category, 'client');
+  assert.equal(lunar.remark, '微信 abc');
+  assert.equal(lunar.birth.calendarMode, 'lunar');
+  assert.equal(lunar.birth.solarDate, '1995-05-26');
+  assert.equal(lunar.birth.solarHour, 6);
+  assert.equal(lunar.birth.lunarYear, 1995);
+  assert.equal(lunar.birth.lunarMonth, 4);
+  assert.equal(lunar.birth.lunarDay, 27);
+  assert.equal(lunar.birth.isLeapMonth, false);
+  assert.equal(lunar.birth.shiChenIndex, 3); // 卯时
+  assert.equal(lunar.needsReview, false);
+  assert.ok(lunar.source.warnings?.some((w) => w.includes('时辰中点')));
+  assert.match(lunar.notes.shared, /## 验证/);
+  assert.ok(lunar.source.extras?.attachment);
+
+  const recovered = byName.get('恢复样本')!;
+  assert.equal(recovered.category, 'celebrity');
+  assert.equal(recovered.needsReview, false);
+  assert.equal(recovered.birth.calendarMode, 'lunar');
+  assert.equal(recovered.birth.solarDate, '1867-07-30');
+  assert.equal(recovered.birth.solarHour, 18);
+  assert.equal(recovered.birth.lunarYear, 1867);
+  assert.equal(recovered.birth.lunarMonth, 6);
+  assert.equal(recovered.birth.lunarDay, 29);
+  assert.equal(recovered.birth.longitude, 120);
+  assert.equal(recovered.birth.useSolarTime, false);
+  assert.equal(recovered.remark, '备注');
+  assert.ok(recovered.source.warnings?.some((w) => w.includes('文墨原始字段恢复')));
+
+  const unknown = byName.get('未知样本')!;
+  assert.equal(unknown.needsReview, true);
+  assert.deepEqual(unknown.tags, ['自定义组']);
+  assert.equal(unknown.category, 'other');
+  assert.match(unknown.birthSummary, /生辰待核验/);
+  assert.ok(unknown.source.warnings?.some((w) => w.includes('1850-1-1 0')));
+
+  const mine = byName.get('本人样本')!;
+  assert.ok(mine.tags.includes('本人'));
+  assert.equal(mine.category, 'family');
+
+  // Per-subject warnings are also rolled up with the subject name prefix.
+  assert.ok(result.warnings.some((w) => w.startsWith('恢复样本：')));
+});
+
+test('tyzw: rejects wrong password, bad header and truncated containers', async () => {
+  const bytes = sealTyzw(SYNTHETIC_TYZW_PAYLOAD, 'test1234');
+  await assert.rejects(
+    () => parseTyzwWithDeps(bytes, 'wrong-pass', makeTyzwDeps()),
+    /口令不正确/,
+  );
+  await assert.rejects(() => parseTyzwWithDeps(bytes, '', makeTyzwDeps()), /口令/);
+
+  const text = new TextDecoder().decode(bytes);
+  await assert.rejects(
+    () => parseTyzwWithDeps(text.replace('TYZW-CASEBOOK/1', 'TYZW-CASEBOOK/2'), 'test1234', makeTyzwDeps()),
+    /暂不支持太阳紫微备份版本/,
+  );
+  await assert.rejects(
+    () => parseTyzwWithDeps('NOT-TYZW\nAAAA', 'test1234', makeTyzwDeps()),
+    /不是太阳紫微/,
+  );
+  await assert.rejects(
+    () => parseTyzwWithDeps(`${text.slice(0, 60)}...`, 'test1234', makeTyzwDeps()),
+    /不完整或已损坏/,
+  );
 });
