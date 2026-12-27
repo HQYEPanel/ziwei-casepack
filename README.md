@@ -1,8 +1,13 @@
 # ziwei-casepack · 紫微命例包工具
 
+[![CI](https://github.com/HQYEPanel/ziwei-casepack/actions/workflows/ci.yml/badge.svg)](https://github.com/HQYEPanel/ziwei-casepack/actions/workflows/ci.yml)
+[![在线试用](https://img.shields.io/badge/在线试用-GitHub%20Pages-2ea44f)](https://hqyepanel.github.io/ziwei-casepack/)
+
 在本地解析文墨天机导出的 `.mlk` 命例库，整理成统一命主档案（出生资料 + 来源备注 + 论命笔记 + 标签），再导出为 **随缘测命例包**、CSV、JSON、Markdown。
 
 **核心原则：文件只在本地解析，不上传。** 网页版纯前端在浏览器（Web Worker）里完成 LZMA + DES 解密，没有后端；桌面版与 CLI 同样零网络。
+
+**在线试用（纯前端、本地解密）**：<https://hqyepanel.github.io/ziwei-casepack/> — 由 GitHub Pages 托管 `apps/web/dist`。
 
 仓库名 `ziwei-casepack` 为中性名，不包含文墨天机的安装包、图标或二进制。
 
@@ -18,7 +23,7 @@ wenmo-mlk/ (本仓库 ziwei-casepack)
 │   ├─ src/birth.ts      公历 / 农历 / 四柱换算（lunar-javascript）
 │   ├─ src/casepack.ts   suiyuan-casepack v1 构建与版本校验
 │   ├─ src/exporters.ts  CSV / Markdown / JSON 导出
-│   └─ test/             11 个单元测试 + 脱敏夹具（wenmo-2cases.mlk / wenmo-3cases.mlk）
+│   └─ test/             13 个单元测试 + 脱敏夹具（wenmo-2cases.mlk / wenmo-3cases.mlk）
 ├─ apps/web/             纯前端网页版（Vite + 原生 TS，无框架）
 ├─ apps/cli/             CLI：ziwei-casepack <file.mlk> -f casepack|json|csv|markdown
 ├─ apps/desktop/         Tauri 2 桌面壳（复用 apps/web 构建产物）
@@ -31,7 +36,7 @@ wenmo-mlk/ (本仓库 ziwei-casepack)
 
 ```bash
 pnpm install          # 安装依赖
-pnpm test             # core 单元测试（11 项）
+pnpm test             # core 单元测试（13 项）
 pnpm build            # 构建 core → cli → web（不触发桌面打包）
 ```
 
@@ -71,7 +76,7 @@ pnpm cli -- *.mlk -f casepack -o exports/     # 多文件按源文件名输出�
 
 ### 2.3 桌面版（Tauri 2）
 
-桌面壳复用 `apps/web/dist`，配置了窗口、`dragDropEnabled: false`（保证网页拖放导入可用）、`.mlk` 文件关联与本地生成的图标。
+桌面壳复用 `apps/web/dist`，配置了窗口、`dragDropEnabled: false`（保证网页拖放导入可用）、限制性 CSP（`default-src 'self'`，仅放行 Vite 开发端口）与本地生成的图标。
 
 前置条件：安装 Rust 工具链（`rustup`，Windows 还需 Visual Studio Build Tools 的 MSVC 与 Windows SDK 组件）与 Tauri 2 系统依赖。
 
@@ -82,7 +87,6 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 ```
 
 > 状态说明：当前开发机已装 WebView2，但 `cargo` / `rustc` 与 MSVC Build Tools 缺失（`tauri info` 已确认），因此 `dev` / `bundle` **尚未在本机构建验证**；配置文件、Rust 入口、capabilities、图标已按 Tauri 2 标准写好。安装 Rust + VS Build Tools 后如遇 Tauri 版本升级导致的字段变化，以 `tauri info` 提示为准。
-> `.mlk` 文件关联目前只负责唤起应用，从命令行/双击打开的具体文件仍需在界面中选择或拖入。
 
 ## 3. 随缘测命例包格式（`suiyuan-casepack` v1）
 
@@ -161,7 +165,7 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 
 在本机执行并通过：
 
-- `pnpm test`：core 11/11 通过（解密解析两份 `.mlk` 夹具、非法文件、解密失败降级、三类 `bi` 解析、公农历互转、四柱反查候选、闰月查询、闰月提示与四柱录入回流、命例包构建与版本校验、CSV/Markdown 导出）。
+- `pnpm test`：core 13/13 通过（解密解析两份 `.mlk` 夹具、非法文件、解密失败降级、三类 `bi` 解析、公农历互转、四柱反查候选、闰月查询、闰月提示与四柱录入回流、非法公历日期拒绝、CSV 公式注入防护、命例包构建与版本校验、CSV/Markdown 导出）。
 - 真实样本核验（2026-12-27，189 条命例的 `.mlk`）：189 条全部解析，`ct=1` 182 条、`ct=2` 7 条；含 1867、1887、1893 等 1900 年前生辰也可换算。与「太阳紫微」导入同一 `.mlk` 的 189 条逐字段对照：分组、性别、时辰全部一致，日期/时刻 186/189 一致（剩余 3 条为对方不支持的 1900 年前生辰），文字差异仅为姓名尾部空格与占位备注「无」的处理。
 - `pnpm build`：core、cli、web 均构建成功。
 - CLI：`wenmo-3cases.mlk` 输出 4 条命主（含 1 条 `ta=14` 自定义分组警告），`wenmo-2cases.mlk` 输出 1 条（跳过 1 行分组配置）。

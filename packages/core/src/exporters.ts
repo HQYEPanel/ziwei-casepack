@@ -1,7 +1,15 @@
 import { categoryLabel, type Subject } from './types.js';
 
+/**
+ * Neutralise spreadsheet formula injection: text cells that begin with
+ * `= + - @` (or tab/CR) are prefixed with an apostrophe so Excel/WPS treat
+ * them as plain text. Numeric cells (e.g. negative longitude) are untouched.
+ */
 function csvCell(value: string | number | boolean | undefined | null): string {
-  const text = value == null ? '' : String(value);
+  let text = value == null ? '' : String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\r\n]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }

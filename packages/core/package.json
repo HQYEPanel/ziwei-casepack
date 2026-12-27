@@ -4,6 +4,25 @@
   "type": "module",
   "description": "Local Wenmo Tianji .mlk parser and portable Ziwei case pack builder.",
   "license": "MIT",
+  "homepage": "https://github.com/HQYEPanel/ziwei-casepack#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HQYEPanel/ziwei-casepack.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/HQYEPanel/ziwei-casepack/issues"
+  },
+  "keywords": [
+    "ziwei",
+    "wenmo",
+    "mlk",
+    "casepack",
+    "紫微斗数"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

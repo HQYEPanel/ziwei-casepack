@@ -12,6 +12,7 @@ import {
   formatBirthSummary,
   getLunarLeapMonth,
   hourToShiChenIndex,
+  isValidSolarDate,
   type BaziPillars,
 } from './birth.js';
 import { isWenmoMlkBytes, WENMO_MLK_MAGIC } from './ident.js';
@@ -161,8 +162,7 @@ export function parseSolarBi(raw: string): SolarBiParts | null {
   const hour = Number(m[4]);
   const minute = m[5] === undefined ? 0 : Number(m[5]);
   if (year < 1000 || year > 2100) return null;
-  if (month < 1 || month > 12) return null;
-  if (day < 1 || day > 31) return null;
+  if (!isValidSolarDate(year, month, day)) return null;
   if (hour < 0 || hour > 23) return null;
   if (minute < 0 || minute > 59) return null;
   return { year, month, day, hour, minute };
@@ -306,7 +306,6 @@ function mapRowToSubject(row: RawWenmoRow, ctx: MapRowContext): Subject | null {
   if (!name) return null;
 
   const warnings: string[] = [];
-  const id = str(row.id);
   const ta = str(row.ta).trim();
   const category: ChartCategory = WENMO_TA_TO_CATEGORY[ta] ?? 'other';
   if (ta && !(ta in WENMO_TA_TO_CATEGORY)) {
@@ -448,7 +447,7 @@ function mapRowToSubject(row: RawWenmoRow, ctx: MapRowContext): Subject | null {
     source: {
       format: 'wenmo-mlk',
       fileName: ctx.fileName,
-      raw: { ...row, ...(id ? {} : {}) },
+      raw: { ...row },
       warnings,
     },
     createdAt: ctx.now,

@@ -178,13 +178,27 @@ function deriveFromSolar(solar: any): SolarDerived | null {
   }
 }
 
+/**
+ * True only for a real calendar day (rejects e.g. 1995-02-30, 2025-04-31)
+ * within the supported birth-year window. lunar-javascript throws on
+ * impossible solar dates, so callers validate before applying.
+ */
+export function isValidSolarDate(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (year < MIN_BIRTH_YEAR || year > MAX_BIRTH_YEAR) return false;
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
+
 function solarFromDate(date: string): { y: number; m: number; d: number } | null {
   const m = date.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!m) return null;
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const d = Number(m[3]);
-  if (y < MIN_BIRTH_YEAR || y > MAX_BIRTH_YEAR || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  if (!isValidSolarDate(y, mo, d)) return null;
   return { y, m: mo, d };
 }
 

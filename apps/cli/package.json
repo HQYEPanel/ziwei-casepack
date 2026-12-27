@@ -4,6 +4,28 @@
   "type": "module",
   "description": "CLI: convert Wenmo Tianji .mlk case libraries into Suiyuan Ce case packs / CSV / JSON / Markdown.",
   "license": "MIT",
+  "homepage": "https://github.com/HQYEPanel/ziwei-casepack#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HQYEPanel/ziwei-casepack.git",
+    "directory": "apps/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/HQYEPanel/ziwei-casepack/issues"
+  },
+  "keywords": [
+    "ziwei",
+    "wenmo",
+    "mlk",
+    "cli",
+    "casepack"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "dist"
+  ],
   "bin": {
     "ziwei-casepack": "./dist/cli.js"
   },

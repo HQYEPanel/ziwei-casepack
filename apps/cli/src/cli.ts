@@ -131,8 +131,9 @@ function formatOutput(format: Format, subjects: Subject[], sourceName: string): 
 
 function summarize(name: string, result: WenmoParseResult): void {
   const s = result.structure;
+  const tag = s.encrypted ? '[fail]' : s.subjectCount === 0 ? '[warn]' : '[ok]';
   console.error(
-    `[ok] ${name}: ${s.subjectCount} 条命主（共 ${s.rowCount} 行，跳过 ${s.skippedRows} 行，mlkIndex=${s.mlkIndex ?? 'n/a'}${
+    `${tag} ${name}: ${s.subjectCount} 条命主（共 ${s.rowCount} 行，跳过 ${s.skippedRows} 行，mlkIndex=${s.mlkIndex ?? 'n/a'}${
       s.encrypted ? '，解密失败' : ''
     }）`,
   );
@@ -158,7 +159,9 @@ async function main(): Promise<void> {
   }
 
   const multi = args.files.length > 1;
-  const outIsDir = args.out ? multi || isDirTarget(args.out) : false;
+  const outIsDir = args.out
+    ? multi || isDirTarget(args.out) || /[\\/]$/.test(args.out)
+    : false;
   if (outIsDir && args.out && !existsSync(args.out)) {
     mkdirSync(args.out, { recursive: true });
   }
@@ -182,8 +185,11 @@ async function main(): Promise<void> {
     summarize(name, result);
 
     if (result.subjects.length === 0) {
+      process.exitCode = 1;
       if (result.encryptedOnly) {
         console.error(`[warn] ${name}: 未解析出命主，未输出文件。`);
+      } else {
+        console.error(`[warn] ${name}: 命例库为空或没有可转换的命例，未输出文件。`);
       }
       continue;
     }

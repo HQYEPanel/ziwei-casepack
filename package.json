@@ -4,6 +4,23 @@
   "private": true,
   "description": "Parse Wenmo Tianji .mlk case libraries locally and export portable Ziwei case packs.",
   "license": "MIT",
+  "homepage": "https://github.com/HQYEPanel/ziwei-casepack#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HQYEPanel/ziwei-casepack.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HQYEPanel/ziwei-casepack/issues"
+  },
+  "keywords": [
+    "ziwei",
+    "ziwei-doushu",
+    "wenmo",
+    "mlk",
+    "casepack",
+    "紫微斗数",
+    "文墨天机"
+  ],
   "scripts": {
     "build": "pnpm -r --if-present build",
     "test": "pnpm --filter @ziwei-casepack/core test",

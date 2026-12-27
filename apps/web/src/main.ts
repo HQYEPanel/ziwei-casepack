@@ -432,16 +432,25 @@ function renderSidebarOnly(): void {
       render();
     });
   });
-  document
-    .getElementById('dropzone')
-    ?.addEventListener('click', pickFile);
+  const dropzone = document.getElementById('dropzone');
+  dropzone?.addEventListener('click', pickFile);
+  dropzone?.addEventListener('keydown', (e) => {
+    const ke = e as KeyboardEvent;
+    if (ke.key === 'Enter' || ke.key === ' ') {
+      ke.preventDefault();
+      pickFile();
+    }
+  });
   const searchNow = document.getElementById('search-input') as HTMLInputElement | null;
   if (searchNow) {
     searchNow.addEventListener('input', () => {
       state.query = searchNow.value;
       renderSidebarOnly();
-      document.getElementById('search-input')?.focus();
     });
+    // outerHTML replaced the search box, so restore focus + caret to keep typing.
+    searchNow.focus();
+    const end = searchNow.value.length;
+    searchNow.setSelectionRange(end, end);
   }
 }
 

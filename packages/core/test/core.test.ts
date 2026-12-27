@@ -20,6 +20,7 @@ import {
   DEFAULT_BIRTH_PROFILE,
   formatBirthSummary,
   getLunarLeapMonth,
+  isValidSolarDate,
   parseBaziBi,
   parseCasepackJson,
   parseLunarBi,
@@ -357,4 +358,49 @@ test('ct=2 lunar rows do not keep the leap marker (real export finding, 2026-12)
   assert.equal(bazi.birth.baziDay, '庚寅');
   assert.equal(bazi.birth.baziHour, '辛巳');
   assert.equal(bazi.needsReview, false);
+});
+
+test('rejects impossible solar dates (1995-02-30, 2025-04-31)', () => {
+  assert.equal(isValidSolarDate(2024, 2, 29), true);
+  assert.equal(isValidSolarDate(2023, 2, 29), false);
+  assert.equal(isValidSolarDate(2025, 4, 31), false);
+  assert.equal(parseSolarBi('1995-2-30 10:00'), null);
+  assert.equal(parseSolarBi('2025-4-31 08:00'), null);
+  assert.equal(parseSolarBi('2025-2-29 12:00'), null);
+  assert.equal(parseSolarBi('2024-2-29 12:00')?.day, 29);
+
+  // An impossible date in a row is kept for review instead of being silently mis-derived.
+  const built = buildSubjectsFromRows(
+    [{ bi: '1995-2-30 10:00', no: '无', id: '9', ta: '0', na: '坏日期', ct: '1', se: '1' }],
+    'synthetic.mlk',
+  );
+  assert.equal(built.subjects.length, 1);
+  assert.equal(built.subjects[0].needsReview, true);
+  assert.ok(built.subjects[0].birthSummary.includes('待核验'));
+});
+
+test('CSV export neutralises formula injection but keeps negative numbers', () => {
+  const built = buildSubjectsFromRows(
+    [
+      {
+        bi: '1995-6-16 11:30',
+        no: '无',
+        id: '1',
+        ta: '0',
+        na: '=HYPERLINK("http://evil")',
+        ct: '1',
+        se: '1',
+        jd: '-120',
+      },
+    ],
+    'synthetic.mlk',
+  );
+  const s = built.subjects[0];
+  s.remark = '+cmd|calc';
+  s.tags = ['@tag'];
+  const csv = subjectsToCsv([s]);
+  assert.ok(csv.includes(`"'=HYPERLINK(""http://evil"")"`));
+  assert.ok(csv.includes(`'+cmd|calc`));
+  assert.ok(csv.includes(`'@tag`));
+  assert.ok(csv.includes(',-120,')); // numeric longitude stays numeric
 });

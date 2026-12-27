@@ -37,6 +37,11 @@ export function parseMlkInWorker(fileName: string, bytes: ArrayBuffer): Promise<
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
     const request: ParseRequest = { id, fileName, bytes };
-    w.postMessage(request, [bytes]);
+    try {
+      w.postMessage(request, [bytes]);
+    } catch (err) {
+      pending.delete(id);
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }
