@@ -17,7 +17,15 @@ export interface WorkspaceState {
   parser?: SourceParser;
   /** Sidebar groups folded by the user; absent in older workspaces. */
   collapsedGroups?: ChartCategory[];
+  /**
+   * Fold schema: 2 trusts `collapsedGroups` as-is (including an empty array).
+   * Workspaces without it (v0.4.0 and earlier, where `[]` meant "everything expanded")
+   * are migrated once to the default folding: only the selected subject's group open.
+   */
+  collapseVersion?: number;
 }
+
+const COLLAPSE_VERSION = 2;
 
 function readCollapsedGroups(value: unknown): ChartCategory[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -64,19 +72,22 @@ export function loadWorkspace(): WorkspaceState | null {
         typeof parsed.parser === 'string' && SOURCE_PARSERS.has(parsed.parser)
           ? (parsed.parser as SourceParser)
           : undefined,
-      collapsedGroups: readCollapsedGroups(parsed.collapsedGroups),
+      collapsedGroups:
+        parsed.collapseVersion === COLLAPSE_VERSION ? readCollapsedGroups(parsed.collapsedGroups) : undefined,
+      collapseVersion: parsed.collapseVersion === COLLAPSE_VERSION ? COLLAPSE_VERSION : undefined,
     };
   } catch {
     return null;
   }
 }
 
-export function saveWorkspace(state: Omit<WorkspaceState, 'version' | 'savedAt'>): void {
+export function saveWorkspace(state: Omit<WorkspaceState, 'version' | 'savedAt' | 'collapseVersion'>): void {
   try {
     const payload: WorkspaceState = {
       version: 1,
       savedAt: new Date().toISOString(),
       ...state,
+      collapseVersion: COLLAPSE_VERSION,
     };
     localStorage.setItem(WORKSPACE_KEY, JSON.stringify(payload));
   } catch {

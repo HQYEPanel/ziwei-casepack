@@ -1,6 +1,6 @@
 {
   "name": "ziwei-casepack",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Parse Wenmo Tianji .mlk case libraries and Taiyang Ziwei .tyzw encrypted backups locally, export portable Ziwei case packs (Suiyuan Ce / CSV / JSON / Markdown).",
   "license": "MIT",

@@ -46,6 +46,10 @@ const CATEGORY_IDS = new Set<string>(CHART_CATEGORIES.map((c) => c.id));
 /** Shown in the footer so users can tell which build they are running. */
 const BUILD_STAMP = `${TOOL_VERSION}${typeof __BUILD_TIME__ === 'string' && __BUILD_TIME__ ? ` · 构建 ${__BUILD_TIME__}` : ''}`;
 
+/** Chevron used by the group fold buttons (rotates via CSS when expanded). */
+const CHEVRON_SVG =
+  '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 /** Default folding: everything folded except the category of the current subject. */
 function defaultCollapsed(subjects: Subject[], current?: ChartCategory): Set<ChartCategory> {
   const present = new Set<ChartCategory>();
@@ -344,18 +348,22 @@ function renderSidebar(count: number, reviewCount: number): string {
               <span>全选</span>
             </label>`
           : '';
-      const arrowDisabled = searching || !inFilter;
+      // The chevron only folds/unfolds this group: it never switches the filter and is
+      // never disabled. Search hits auto-expand, and rows outside the active filter are
+      // just shortcuts to another filter, so neither of those shows a chevron.
+      const arrow =
+        searching || !inFilter
+          ? ''
+          : `<button type="button" class="cat-arrow" data-toggle="${esc(cat)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="${expanded ? '折叠' : '展开'}「${esc(categoryLabel(cat))}」">${CHEVRON_SVG}</button>`;
       return `
         <section class="sgroup" data-group="${esc(cat)}"${inFilter ? '' : ' data-inactive="1"'}>
           <div class="cat-row${state.categoryFilter === cat ? ' active' : ''}">
-            <button type="button" class="cat-arrow" data-toggle="${esc(cat)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="${expanded ? '折叠' : '展开'}「${esc(categoryLabel(cat))}」"${arrowDisabled ? ' disabled' : ''}>
-              ${expanded ? '▾' : '▸'}
-            </button>
             <button type="button" class="cat-name" data-chip="${esc(cat)}" aria-pressed="${state.categoryFilter === cat}">
               <span class="sgroup-label">${esc(categoryLabel(cat))}</span>
               <b class="sgroup-count">${counts.get(cat) ?? 0}</b>
             </button>
             ${groupCheck}
+            ${arrow}
           </div>
           <ul class="subject-list"${expanded ? '' : ' hidden'}>${list.map(renderSubjectItem).join('')}</ul>
         </section>`;
@@ -376,12 +384,20 @@ function renderSidebar(count: number, reviewCount: number): string {
     : '';
 
   const allActive = state.categoryFilter === 'all';
-  const allRow = `<button type="button" class="cat-row cat-all${allActive ? ' active' : ''}" data-chip="all" aria-pressed="${allActive}">
-      <span class="cat-name">
-        <span class="sgroup-label">全部</span>
-        <b class="sgroup-count">${count}</b>
-      </span>
-    </button>`;
+  const allFolded = orderedCats.length > 0 && orderedCats.every((cat) => state.collapsed.has(cat));
+  const foldAllBtn =
+    !searching && !filtering && orderedCats.length > 0
+      ? `<button type="button" id="btn-fold-all" class="fold-all" title="折叠全部分组"${allFolded ? ' disabled' : ''}>全部折叠</button>`
+      : '';
+  const allRow = `<div class="cat-head">
+      <button type="button" class="cat-row cat-all${allActive ? ' active' : ''}" data-chip="all" aria-pressed="${allActive}">
+        <span class="cat-name">
+          <span class="sgroup-label">全部</span>
+          <b class="sgroup-count">${count}</b>
+        </span>
+      </button>
+      ${foldAllBtn}
+    </div>`;
 
   return `
     <aside class="sidebar">
@@ -690,17 +706,24 @@ function bindSidebar(): void {
 
   document.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (btn.disabled) return;
+      // Fold/unfold only; filtering stays the job of the category name button.
       const cat = btn.dataset.toggle as ChartCategory;
-      if (state.categoryFilter !== 'all' && state.categoryFilter !== cat) {
-        selectCategory(cat);
-        return;
-      }
       if (state.collapsed.has(cat)) state.collapsed.delete(cat);
       else state.collapsed.add(cat);
       persistNow();
       renderSidebarOnly();
     });
+  });
+
+  document.getElementById('btn-fold-all')?.addEventListener('click', () => {
+    const all = new Set<ChartCategory>();
+    document.querySelectorAll<HTMLElement>('.sgroup').forEach((sec) => {
+      const cat = sec.dataset.group;
+      if (cat) all.add(cat as ChartCategory);
+    });
+    state.collapsed = all;
+    persistNow();
+    renderSidebarOnly();
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-select]').forEach((btn) => {
