@@ -1,0 +1,17 @@
+{
+  "name": "ziwei-casepack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Parse Wenmo Tianji .mlk case libraries locally and export portable Ziwei case packs.",
+  "license": "MIT",
+  "scripts": {
+    "build": "pnpm -r --if-present build",
+    "test": "pnpm --filter @ziwei-casepack/core test",
+    "dev:web": "pnpm --filter @ziwei-casepack/web dev",
+    "build:web": "pnpm --filter @ziwei-casepack/web build",
+    "cli": "pnpm --filter @ziwei-casepack/cli start"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}

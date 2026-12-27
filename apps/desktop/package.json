@@ -1,0 +1,17 @@
+{
+  "name": "@ziwei-casepack/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Tauri 2 desktop shell around the local web UI: parse Wenmo .mlk offline and export case packs.",
+  "license": "MIT",
+  "scripts": {
+    "gen:icons": "node scripts/gen-icons.mjs",
+    "dev": "tauri dev",
+    "bundle": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

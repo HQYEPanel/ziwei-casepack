@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Ziwei Casepack",
+  "version": "0.1.0",
+  "identifier": "cn.ziwei.casepack",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @ziwei-casepack/web dev",
+    "devUrl": "http://localhost:5188",
+    "beforeBuildCommand": "pnpm --filter @ziwei-casepack/web build",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "紫微命例包工具",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["mlk"],
+        "name": "Wenmo Case Library",
+        "description": "文墨天机命例库",
+        "role": "Viewer"
+      }
+    ]
+  }
+}

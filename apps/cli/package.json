@@ -1,0 +1,25 @@
+{
+  "name": "@ziwei-casepack/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CLI: convert Wenmo Tianji .mlk case libraries into Suiyuan Ce case packs / CSV / JSON / Markdown.",
+  "license": "MIT",
+  "bin": {
+    "ziwei-casepack": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@ziwei-casepack/core": "workspace:*",
+    "crypto-js": "^4.2.0",
+    "lzma-purejs": "^0.9.3"
+  },
+  "devDependencies": {
+    "@types/crypto-js": "^4.2.2",
+    "@types/node": "^22.15.21",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3"
+  }
+}
