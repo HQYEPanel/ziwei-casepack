@@ -33,6 +33,23 @@ import { downloadText, fileStamp } from './lib/download';
 
 type MessageKind = 'info' | 'ok' | 'error';
 
+interface BannerAction {
+  label: string;
+  handler: () => void;
+}
+
+type CategoryFilter = 'all' | ChartCategory;
+
+const CATEGORY_IDS = new Set<string>(CHART_CATEGORIES.map((c) => c.id));
+
+/** Default folding: everything folded except the category of the current subject. */
+function defaultCollapsed(subjects: Subject[], current?: ChartCategory): Set<ChartCategory> {
+  const present = new Set<ChartCategory>();
+  for (const s of subjects) present.add(s.category);
+  if (current) present.delete(current);
+  return present;
+}
+
 interface AppState {
   subjects: Subject[];
   selectedId: string | null;
@@ -41,17 +58,29 @@ interface AppState {
   templateMode: boolean;
   query: string;
   busy: boolean;
-  message: { kind: MessageKind; text: string } | null;
+  message: { kind: MessageKind; text: string; action?: BannerAction } | null;
   importWarnings: string[];
   parser: SourceParser;
+  /** Sidebar category chip filter (session only). */
+  categoryFilter: CategoryFilter;
+  /** Categories the user folded; persisted with the workspace. */
+  collapsed: Set<ChartCategory>;
+  /** Batch recategorisation: multi-select mode and selected subject ids. */
+  batchMode: boolean;
+  batchSelected: Set<string>;
+  batchTarget: ChartCategory;
 }
 
 type SingleParser = 'wenmo-mlk' | 'taiyang-tyzw';
 
 const saved = loadWorkspace();
+const initialSubjects = saved?.subjects ?? [];
+const initialSelected = saved?.selectedId ?? initialSubjects[0]?.id ?? null;
+const initialSelectedSubject =
+  initialSubjects.find((s) => s.id === initialSelected) ?? initialSubjects[0];
 const state: AppState = {
-  subjects: saved?.subjects ?? [],
-  selectedId: saved?.selectedId ?? null,
+  subjects: initialSubjects,
+  selectedId: initialSelected,
   fileName: saved?.fileName,
   groups: [],
   templateMode: saved?.templateMode ?? false,
@@ -60,6 +89,13 @@ const state: AppState = {
   message: null,
   importWarnings: [],
   parser: saved?.parser ?? 'wenmo-mlk',
+  categoryFilter: 'all',
+  collapsed: saved?.collapsedGroups
+    ? new Set(saved.collapsedGroups)
+    : defaultCollapsed(initialSubjects, initialSelectedSubject?.category),
+  batchMode: false,
+  batchSelected: new Set<string>(),
+  batchTarget: 'family',
 };
 if (state.selectedId && !state.subjects.some((s) => s.id === state.selectedId)) {
   state.selectedId = state.subjects[0]?.id ?? null;
@@ -102,6 +138,7 @@ function persistNow(): void {
     selectedId: state.selectedId ?? undefined,
     templateMode: state.templateMode,
     parser: state.parser,
+    collapsedGroups: [...state.collapsed],
   });
 }
 function schedulePersist(): void {
@@ -165,8 +202,15 @@ function render(): void {
     ${
       state.message
         ? `<div class="banner ${state.message.kind}" role="status">
-            <span>${esc(state.message.text)}</span>
-            <button class="banner-close" data-dismiss aria-label="关闭提示">×</button>
+            <span class="banner-text">${esc(state.message.text)}</span>
+            <span class="banner-actions">
+              ${
+                state.message.action
+                  ? `<button class="banner-action" type="button" data-banner-action>${esc(state.message.action.label)}</button>`
+                  : ''
+              }
+              <button class="banner-close" data-dismiss aria-label="关闭提示">×</button>
+            </span>
           </div>`
         : ''
     }
@@ -186,37 +230,127 @@ function render(): void {
   if (detail) detail.scrollTop = scrollTop;
 }
 
-function renderSidebar(count: number, reviewCount: number): string {
-  const keyword = state.query.trim().toLowerCase();
-  const visible = keyword
-    ? state.subjects.filter(
-        (s) =>
-          s.name.toLowerCase().includes(keyword) ||
-          s.tags.some((t) => t.toLowerCase().includes(keyword)) ||
-          categoryLabel(s.category).includes(keyword),
-      )
-    : state.subjects;
+function matchesQuery(s: Subject, keyword: string): boolean {
+  if (!keyword) return true;
+  return (
+    s.name.toLowerCase().includes(keyword) ||
+    s.tags.some((t) => t.toLowerCase().includes(keyword)) ||
+    categoryLabel(s.category).includes(keyword)
+  );
+}
 
-  const items = visible
-    .map((s) => {
-      const active = s.id === state.selectedId ? ' active' : '';
-      const tags = s.tags.length
-        ? `<span class="si-tags">${s.tags.map((t) => `<i>${esc(t)}</i>`).join('')}</span>`
+/** Subjects matching the active category chip + search keyword, in import order. */
+function visibleByFilterAndQuery(): Subject[] {
+  const keyword = state.query.trim().toLowerCase();
+  return state.subjects.filter(
+    (s) =>
+      (state.categoryFilter === 'all' || s.category === state.categoryFilter) &&
+      matchesQuery(s, keyword),
+  );
+}
+
+function renderSubjectItem(s: Subject): string {
+  const active = s.id === state.selectedId ? ' active' : '';
+  const tags = s.tags.length
+    ? `<span class="si-tags">${s.tags.map((t) => `<i>${esc(t)}</i>`).join('')}</span>`
+    : '';
+  const body = `
+    <span class="si-top">
+      <span class="si-name" data-name-for="${esc(s.id)}">${esc(s.name)}</span>
+      ${s.needsReview ? '<span class="dot-warn" title="待核验">!</span>' : ''}
+    </span>
+    <span class="si-meta">${s.gender === 'female' ? '女' : '男'} · ${esc(categoryLabel(s.category))}${s.notes.shared.trim() ? ' · 已有笔记' : ''}</span>
+    <span class="si-birth">${esc(s.birthSummary)}</span>
+    ${tags}`;
+  if (state.batchMode) {
+    const checked = state.batchSelected.has(s.id);
+    return `
+      <li>
+        <label class="subject-item batch-item${active}${checked ? ' batch-on' : ''}">
+          <input type="checkbox" data-check="${esc(s.id)}" ${checked ? 'checked' : ''} aria-label="选择 ${esc(s.name || '未命名')}" />
+          <span class="si-body">${body}</span>
+        </label>
+      </li>`;
+  }
+  return `
+    <li>
+      <button class="subject-item${active}" data-select="${esc(s.id)}" type="button">
+        ${body}
+      </button>
+    </li>`;
+}
+
+function renderSidebar(count: number, reviewCount: number): string {
+  const searching = state.query.trim().length > 0;
+  const present = new Set<ChartCategory>();
+  const counts = new Map<ChartCategory, number>();
+  for (const s of state.subjects) {
+    present.add(s.category);
+    counts.set(s.category, (counts.get(s.category) ?? 0) + 1);
+  }
+  // Drop a filter whose category no longer has any subject (batch move / recategorised).
+  if (state.categoryFilter !== 'all' && !present.has(state.categoryFilter)) {
+    state.categoryFilter = 'all';
+  }
+
+  const orderedCats = CHART_CATEGORIES.map((c) => c.id).filter((id) => present.has(id));
+  const chips = [
+    `<button type="button" class="chip${state.categoryFilter === 'all' ? ' active' : ''}" data-chip="all" aria-pressed="${state.categoryFilter === 'all'}">全部 <b>${count}</b></button>`,
+    ...orderedCats.map((id) => {
+      const on = state.categoryFilter === id;
+      return `<button type="button" class="chip${on ? ' active' : ''}" data-chip="${esc(id)}" aria-pressed="${on}">${esc(categoryLabel(id))} <b>${counts.get(id) ?? 0}</b></button>`;
+    }),
+  ].join('');
+
+  const visible = visibleByFilterAndQuery();
+  const grouped = new Map<ChartCategory, Subject[]>();
+  for (const s of visible) {
+    const list = grouped.get(s.category);
+    if (list) list.push(s);
+    else grouped.set(s.category, [s]);
+  }
+  const groupCats = orderedCats.filter((id) => grouped.has(id));
+
+  const groupsHtml = groupCats
+    .map((cat) => {
+      const list = grouped.get(cat) ?? [];
+      const collapsed = !searching && state.collapsed.has(cat);
+      const chosen = list.filter((s) => state.batchSelected.has(s.id)).length;
+      const allChosen = chosen > 0 && chosen === list.length;
+      const someChosen = chosen > 0 && chosen < list.length;
+      const groupCheck = state.batchMode
+        ? `<label class="sgroup-check">
+            <input type="checkbox" data-group-check="${esc(cat)}" ${allChosen ? 'checked' : ''} ${someChosen ? 'data-indeterminate="1"' : ''} aria-label="全选本组" />
+            <span>全选</span>
+          </label>`
         : '';
       return `
-        <li>
-          <button class="subject-item${active}" data-select="${esc(s.id)}" type="button">
-            <span class="si-top">
-              <span class="si-name" data-name-for="${esc(s.id)}">${esc(s.name)}</span>
-              ${s.needsReview ? '<span class="dot-warn" title="待核验">!</span>' : ''}
-            </span>
-            <span class="si-meta">${s.gender === 'female' ? '女' : '男'} · ${esc(categoryLabel(s.category))}${s.notes.shared.trim() ? ' · 已有笔记' : ''}</span>
-            <span class="si-birth">${esc(s.birthSummary)}</span>
-            ${tags}
-          </button>
-        </li>`;
+        <section class="sgroup" data-group="${esc(cat)}">
+          <div class="sgroup-head">
+            <button type="button" class="sgroup-toggle" data-toggle="${esc(cat)}" aria-expanded="${collapsed ? 'false' : 'true'}"${searching ? ' disabled title="搜索时自动展开匹配的分组"' : ''}>
+              <span class="sgroup-arrow" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
+              <span class="sgroup-label">${esc(categoryLabel(cat))}</span>
+              <span class="sgroup-count">${list.length}</span>
+            </button>
+            ${groupCheck}
+          </div>
+          <ul class="subject-list"${collapsed ? ' hidden' : ''}>${list.map(renderSubjectItem).join('')}</ul>
+        </section>`;
     })
     .join('');
+
+  const batchBar = state.batchMode
+    ? `<div class="batch-bar" role="group" aria-label="批量修改分类">
+        <span class="batch-count">已选 <b>${state.batchSelected.size}</b> 条</span>
+        <label class="batch-target"><span>移入</span>
+          <select id="batch-target">${CHART_CATEGORIES.map(
+            (c) =>
+              `<option value="${esc(c.id)}" ${c.id === state.batchTarget ? 'selected' : ''}>${esc(c.label)}</option>`,
+          ).join('')}</select>
+        </label>
+        <button id="batch-apply" class="btn primary small" type="button" ${state.batchSelected.size === 0 ? 'disabled' : ''}>移动</button>
+      </div>`
+    : '';
 
   return `
     <aside class="sidebar">
@@ -234,10 +368,21 @@ function renderSidebar(count: number, reviewCount: number): string {
       }
       ${
         count > 0
-          ? `<input id="search-input" class="search" type="search" placeholder="搜索姓名 / 标签 / 分类" value="${esc(state.query)}" />`
+          ? `<div class="search-row">
+              <input id="search-input" class="search" type="search" placeholder="搜索姓名 / 标签 / 分类" value="${esc(state.query)}" />
+              <button id="btn-batch" class="btn small${state.batchMode ? ' primary' : ''}" type="button" aria-pressed="${state.batchMode}">${state.batchMode ? '完成' : '批量'}</button>
+            </div>
+            <div class="chips" role="group" aria-label="按分类筛选">${chips}</div>
+            ${batchBar}`
           : ''
       }
-      <ul class="subject-list">${items || (count > 0 ? '<li class="list-empty">没有匹配的命主</li>' : '')}</ul>
+      ${
+        count > 0
+          ? groupCats.length
+            ? `<div class="sgroups">${groupsHtml}</div>`
+            : '<p class="list-empty">没有匹配的命主</p>'
+          : ''
+      }
     </aside>`;
 }
 
@@ -389,14 +534,6 @@ function bindEvents(): void {
 
   on('btn-import', 'click', pickFile);
   on('btn-pick-empty', 'click', pickFile);
-  on('dropzone', 'click', pickFile);
-  on('dropzone', 'keydown', (e) => {
-    const ke = e as KeyboardEvent;
-    if (ke.key === 'Enter' || ke.key === ' ') {
-      ke.preventDefault();
-      pickFile();
-    }
-  });
   on('file-input', 'change', (e) => {
     const input = e.currentTarget as HTMLInputElement;
     if (input.files?.length) void handleFiles(input.files);
@@ -413,40 +550,16 @@ function bindEvents(): void {
     state.message = null;
     render();
   });
-
-  document.querySelectorAll<HTMLButtonElement>('[data-select]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.selectedId = btn.dataset.select ?? null;
-      persistNow();
-      render();
-    });
+  document.querySelector('[data-banner-action]')?.addEventListener('click', () => {
+    state.message?.action?.handler();
   });
 
-  const search = document.getElementById('search-input') as HTMLInputElement | null;
-  if (search) {
-    search.addEventListener('input', () => {
-      state.query = search.value;
-      renderSidebarOnly();
-    });
-  }
-
+  bindSidebar();
   bindDetail();
 }
 
-/** Re-render only the sidebar (keeps focus in the search box). */
-function renderSidebarOnly(): void {
-  const sidebar = document.querySelector<HTMLElement>('.sidebar');
-  if (!sidebar) return;
-  const count = state.subjects.length;
-  const reviewCount = state.subjects.filter((s) => s.needsReview).length;
-  sidebar.outerHTML = renderSidebar(count, reviewCount);
-  document.querySelectorAll<HTMLButtonElement>('[data-select]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.selectedId = btn.dataset.select ?? null;
-      persistNow();
-      render();
-    });
-  });
+/** Attach handlers inside the sidebar markup (shared by full and sidebar-only renders). */
+function bindSidebar(): void {
   const dropzone = document.getElementById('dropzone');
   dropzone?.addEventListener('click', pickFile);
   dropzone?.addEventListener('keydown', (e) => {
@@ -456,16 +569,107 @@ function renderSidebarOnly(): void {
       pickFile();
     }
   });
-  const searchNow = document.getElementById('search-input') as HTMLInputElement | null;
-  if (searchNow) {
-    searchNow.addEventListener('input', () => {
-      state.query = searchNow.value;
+
+  const search = document.getElementById('search-input') as HTMLInputElement | null;
+  search?.addEventListener('input', () => {
+    state.query = search.value;
+    renderSidebarOnly({ keepSearchFocus: true });
+  });
+
+  document.getElementById('btn-batch')?.addEventListener('click', () => {
+    state.batchMode = !state.batchMode;
+    state.batchSelected.clear();
+    renderSidebarOnly();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-chip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chip = btn.dataset.chip ?? 'all';
+      if (chip === 'all' || state.categoryFilter === chip) {
+        state.categoryFilter = 'all';
+      } else if (CATEGORY_IDS.has(chip)) {
+        state.categoryFilter = chip as ChartCategory;
+        state.collapsed.delete(chip as ChartCategory);
+      }
       renderSidebarOnly();
     });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      const cat = btn.dataset.toggle as ChartCategory;
+      if (state.collapsed.has(cat)) state.collapsed.delete(cat);
+      else state.collapsed.add(cat);
+      persistNow();
+      renderSidebarOnly();
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-select]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.select ?? null;
+      state.selectedId = id;
+      const picked = state.subjects.find((x) => x.id === id);
+      if (picked) state.collapsed.delete(picked.category);
+      persistNow();
+      render();
+    });
+  });
+
+  if (!state.batchMode) return;
+
+  document.querySelectorAll<HTMLInputElement>('[data-check]').forEach((box) => {
+    box.addEventListener('change', () => {
+      const id = box.dataset.check ?? '';
+      if (box.checked) state.batchSelected.add(id);
+      else state.batchSelected.delete(id);
+      renderSidebarOnly();
+    });
+  });
+
+  document.querySelectorAll<HTMLInputElement>('[data-group-check]').forEach((box) => {
+    if (box.dataset.indeterminate === '1') box.indeterminate = true;
+    box.addEventListener('change', () => {
+      const cat = box.dataset.groupCheck as ChartCategory;
+      const ids = visibleByFilterAndQuery()
+        .filter((s) => s.category === cat)
+        .map((s) => s.id);
+      if (box.checked) ids.forEach((id) => state.batchSelected.add(id));
+      else ids.forEach((id) => state.batchSelected.delete(id));
+      renderSidebarOnly();
+    });
+  });
+
+  const target = document.getElementById('batch-target') as HTMLSelectElement | null;
+  target?.addEventListener('change', () => {
+    if (target.value && CATEGORY_IDS.has(target.value)) {
+      state.batchTarget = target.value as ChartCategory;
+    }
+  });
+
+  document.getElementById('batch-apply')?.addEventListener('click', applyBatchMove);
+}
+
+/** Re-render only the sidebar (keeps scroll position; optionally keeps caret in the search box). */
+function renderSidebarOnly(options: { keepSearchFocus?: boolean } = {}): void {
+  const sidebar = document.querySelector<HTMLElement>('.sidebar');
+  if (!sidebar) return;
+  const scrollTop = sidebar.scrollTop;
+  const count = state.subjects.length;
+  const reviewCount = state.subjects.filter((s) => s.needsReview).length;
+  sidebar.outerHTML = renderSidebar(count, reviewCount);
+  const next = document.querySelector<HTMLElement>('.sidebar');
+  if (next) next.scrollTop = scrollTop;
+  bindSidebar();
+  if (options.keepSearchFocus) {
     // outerHTML replaced the search box, so restore focus + caret to keep typing.
-    searchNow.focus();
-    const end = searchNow.value.length;
-    searchNow.setSelectionRange(end, end);
+    const searchNow = document.getElementById('search-input') as HTMLInputElement | null;
+    if (searchNow) {
+      searchNow.focus();
+      const end = searchNow.value.length;
+      searchNow.setSelectionRange(end, end);
+    }
   }
 }
 
@@ -497,6 +701,8 @@ function bindDetail(): void {
   categorySelect?.addEventListener('change', () => {
     s.category = categorySelect.value as ChartCategory;
     s.updatedAt = nowIso();
+    // Keep the new group open; the sidebar moves the card on the full re-render.
+    state.collapsed.delete(s.category);
     persistNow();
     render();
   });
@@ -556,6 +762,50 @@ function bindDetail(): void {
   for (const area of [...sectionAreas, ...extraAreas]) {
     area.addEventListener('input', recomposeTemplate);
   }
+}
+
+function applyBatchMove(): void {
+  if (!state.batchMode || state.batchSelected.size === 0) return;
+  const target = state.batchTarget;
+  const targetLabel = categoryLabel(target);
+  const now = nowIso();
+  const changes: Array<{ id: string; from: ChartCategory }> = [];
+  for (const s of state.subjects) {
+    if (!state.batchSelected.has(s.id) || s.category === target) continue;
+    changes.push({ id: s.id, from: s.category });
+    s.category = target;
+    s.updatedAt = now;
+  }
+  state.batchMode = false;
+  state.batchSelected.clear();
+  if (changes.length === 0) {
+    setMessage('info', `所选命例已经都在「${targetLabel}」中，无需移动。`);
+    return;
+  }
+  state.collapsed.delete(target);
+  persistNow();
+  state.message = {
+    kind: 'ok',
+    text: `已把 ${changes.length} 条移到「${targetLabel}」。`,
+    action: {
+      label: '撤销',
+      handler: () => {
+        const previous = new Map(changes.map((c) => [c.id, c.from]));
+        const stamp = nowIso();
+        for (const s of state.subjects) {
+          const from = previous.get(s.id);
+          if (from) {
+            s.category = from;
+            s.updatedAt = stamp;
+            state.collapsed.delete(from);
+          }
+        }
+        persistNow();
+        setMessage('ok', `已撤销：${changes.length} 条命例已恢复到原分类。`);
+      },
+    },
+  };
+  render();
 }
 
 function pickFile(): void {
@@ -651,6 +901,7 @@ function combineParser(
 async function handleFiles(fileList: FileList | File[]): Promise<void> {
   const files = Array.from(fileList);
   if (!files.length || state.busy) return;
+  const hadSubjects = state.subjects.length > 0;
   state.busy = true;
   state.message = { kind: 'info', text: `正在本地解析 ${files.length} 个文件…` };
   render();
@@ -721,6 +972,17 @@ async function handleFiles(fileList: FileList | File[]): Promise<void> {
 
   if (added > 0) {
     state.selectedId = firstNewId ?? state.selectedId ?? state.subjects[0]?.id ?? null;
+    const current = state.subjects.find((s) => s.id === state.selectedId);
+    if (!hadSubjects) {
+      // Fresh workspace: fold every group except the selected subject's one.
+      state.collapsed = defaultCollapsed(state.subjects, current?.category);
+    } else if (current) {
+      state.collapsed.delete(current.category);
+    }
+    // Make sure freshly imported subjects are visible, even from a filtered or batch view.
+    state.categoryFilter = 'all';
+    state.batchMode = false;
+    state.batchSelected.clear();
     state.message = {
       kind: errors.length ? 'error' : 'ok',
       text: `已解析 ${added} 条命主${warnings.length ? `，${warnings.length} 条提示` : ''}${errors.length ? `。失败：${errors.join('；')}` : '。'}`,
@@ -799,6 +1061,11 @@ function clearAll(): void {
   state.query = '';
   state.importWarnings = [];
   state.parser = 'wenmo-mlk';
+  state.categoryFilter = 'all';
+  state.collapsed = new Set();
+  state.batchMode = false;
+  state.batchSelected.clear();
+  state.batchTarget = 'family';
   state.message = { kind: 'info', text: '已清空当前工作区。' };
   clearWorkspace();
   render();

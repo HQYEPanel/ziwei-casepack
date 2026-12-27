@@ -52,13 +52,14 @@ pnpm --filter @ziwei-casepack/web preview   # 本地预览 dist
 功能：
 
 1. 拖入或选择 `.mlk` / `.tyzw`（可多选累加），Web Worker 内本地解密，不产生网络请求。`.tyzw` 会弹出备份口令输入框（口令只用于当次解密，不保存；输错会带着错误提示重新输入，最多 3 次）。
-2. 左侧命主列表（可搜索姓名 / 标签 / 分类），右侧核对生辰、来源备注、原始字段。
-3. **论命笔记 A+B 混合**：
+2. **分类显示**：左侧命例列表上方是分类 chips（`全部 / 家人 / 朋友 / 同学 / 同事 / 客户 / 名人 / 紫占 / 其他`，只列出有命例的分类并带数量），列表按分类折叠分组（组头显示数量、滚动吸顶）。默认只展开当前选中命例所在组，其余收起；点组头可展开 / 折叠，状态随工作区保存。搜索（姓名 / 标签 / 分类）与分类 chips 可叠加，搜索时自动展开匹配的组并在清空后恢复折叠状态。
+3. **批量改分类**：点搜索框旁的「批量」进入多选，可勾选单个命例或组头「全选本组」，选择目标分类后点「移动」；提示条提供「撤销」一次性恢复原分类。右侧核对生辰、来源备注、原始字段；单条修改分类会实时移动到新分组。
+4. **论命笔记 A+B 混合**：
    - 自由模式：一个 Markdown 文本框；
    - 小节模板：格局印象 / 性格 / 事业 / 婚姻感情 / 健康 / 用神建议 / 应验记录。
    - 两种模式共用 `notes.shared` 一个字段，模板内容以 `## 标题` 形式存成 Markdown，切换不丢内容；无法识别的旧内容自动保留在「其他」。
-4. 编辑自动保存在浏览器 `localStorage`（`ziwei-casepack.workspace.v1`），可随时「清空」。
-5. 导出：**随缘测命例包 JSON**、CSV（UTF-8 BOM）、JSON（完整命主数组）、Markdown 档案。命例包的 `source.parser` 记录来源（`wenmo-mlk` / `taiyang-tyzw` / 混合导入时为 `mixed`）。
+5. 编辑自动保存在浏览器 `localStorage`（`ziwei-casepack.workspace.v1`，含分类折叠状态），可随时「清空」。
+6. 导出：**随缘测命例包 JSON**、CSV（UTF-8 BOM）、JSON（完整命主数组）、Markdown 档案。命例包的 `source.parser` 记录来源（`wenmo-mlk` / `taiyang-tyzw` / 混合导入时为 `mixed`）。
 
 ### 2.2 CLI
 
@@ -82,11 +83,21 @@ pnpm cli -- 太阳紫微命例-2026-12-27.tyzw --password-file pwd.txt -f markdo
 
 构建后也可直接 `node apps/cli/dist/cli.js ...` 或 `npm link` 后使用 `ziwei-casepack` 命令。
 
-### 2.3 桌面版（Tauri 2）
+### 2.3 桌面版（Windows / Tauri 2）
 
-桌面壳复用 `apps/web/dist`，配置了窗口、`dragDropEnabled: false`（保证网页拖放导入可用）、限制性 CSP（`default-src 'self'`，仅放行 Vite 开发端口）与本地生成的图标。
+**普通用户（推荐）**：到 [Releases](https://github.com/HQYEPanel/ziwei-casepack/releases) 下载 Windows 桌面版：
 
-前置条件：安装 Rust 工具链（`rustup`，Windows 还需 Visual Studio Build Tools 的 MSVC 与 Windows SDK 组件）与 Tauri 2 系统依赖。
+| 文件 | 说明 |
+|---|---|
+| `Ziwei Casepack_<版本>_x64-setup.exe` | NSIS 安装包，双击安装后从开始菜单启动 |
+| `Ziwei Casepack_<版本>_x64_en-US.msi` | MSI 安装包（企业分发 / 静默安装） |
+| `Ziwei-Casepack-<版本>-portable.exe` | 免安装单文件，双击即用（可放 U 盘） |
+
+桌面版权重与网页版完全一致，数据保存在本机 WebView2 用户目录的 `localStorage` 中，不联网、不需要安装 Node/浏览器插件。需要系统已安装 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 已安装，安装包也会在缺失时引导安装）。安装包目前**未做代码签名**，首次运行 Windows SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可。
+
+桌面壳复用 `apps/web/dist`，配置了窗口、`dragDropEnabled: false`（保证网页拖放导入可用）、限制性 CSP（`default-src 'self'`，仅放行 Vite 开发端口）与本地生成的图标。构建与发布由 GitHub Actions 工作流 [`.github/workflows/desktop.yml`](.github/workflows/desktop.yml) 在 `windows-latest` 上完成（`v*` 标签触发并自动附加到 Release，也可手动 `workflow_dispatch`）。
+
+自行构建（前置条件：Rust 工具链 `rustup` + Visual Studio Build Tools 的 MSVC 与 Windows SDK 组件，或使用 CI）：
 
 ```bash
 pnpm --filter @ziwei-casepack/desktop gen:icons   # 生成 src-tauri/icons（已生成）
@@ -94,7 +105,7 @@ pnpm --filter @ziwei-casepack/desktop dev         # 开发运行
 pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
 ```
 
-> 状态说明：当前开发机已装 WebView2，但 `cargo` / `rustc` 与 MSVC Build Tools 缺失（`tauri info` 已确认），因此 `dev` / `bundle` **尚未在本机构建验证**；配置文件、Rust 入口、capabilities、图标已按 Tauri 2 标准写好。安装 Rust + VS Build Tools 后如遇 Tauri 版本升级导致的字段变化，以 `tauri info` 提示为准。
+> 状态说明：开发机（Windows）已装 WebView2，但缺少 `cargo` / `rustc` 与 MSVC Build Tools，本机未执行 `dev` / `bundle`；因此在 CI 的 `windows-latest` 上构建验证并发布。若需要在本机开发，请先安装 Rust + VS Build Tools 后按上面命令运行。
 
 ## 3. 随缘测命例包格式（`suiyuan-casepack` v1）
 
@@ -104,7 +115,7 @@ pnpm --filter @ziwei-casepack/desktop bundle      # 打包各平台安装包
   "formatVersion": 1,
   "schema": "subject-v1",
   "exportedAt": "2026-12-24T13:00:00.000Z",
-  "producer": { "name": "ziwei-casepack", "version": "0.2.1" },
+  "producer": { "name": "ziwei-casepack", "version": "0.3.0" },
   "source": { "fileName": "wenmo-3cases.mlk", "parser": "wenmo-mlk" },
   "counts": { "subjects": 4, "needsReview": 0 },
   "subjects": [
@@ -208,6 +219,14 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 - `mine` 为对象时 `caseCount` 才 +1，修正 `skippedCases` 与「第 N 条命例」/「我的命盘」警告标识；字符串输入时 `structure.fileSize` 按 UTF-8 字节数上报。
 - 常见时区偏移映射扩展至 -11 ~ +14（含半小时/15 分钟时区），`.mlk` 与 `.tyzw` 共用。
 
+**v0.3.0 网页版更新（分类显示与批量改分类）**
+
+- 侧栏分类 chips（`全部` + 有命例的分类及数量，固定分类顺序）+ 按分类折叠分组（组头吸顶、显示数量）；默认只展开当前选中命例所在组，其余折叠，手动折叠状态随工作区保存（`collapsedGroups`，旧工作区缺该字段时自动按默认处理）。
+- 选择某分类 chip 只显示该组并自动展开，再次点击已选 chip 回到「全部」；搜索与 chip 叠加（AND），搜索时自动展开匹配组且不改写保存的折叠状态，清空搜索后恢复。
+- 批量改分类：搜索框旁「批量」进入多选，可勾选单条或组头「全选本组」，选择目标分类后「移动」；chips 与分组实时更新，目标组自动展开，提示条提供「撤销」一次性恢复原分类。未改变任何命例时提示无需移动。
+- 详情页修改单条分类同样实时移动分组并保持选中；导入新文件后重置筛选到「全部」并展开新选中命例所在组。
+- 新增 Windows 桌面版 CI 构建（`.github/workflows/desktop.yml`）：在 `windows-latest` 上打包 Tauri 应用，发布 NSIS 安装包、MSI 与免安装 exe 到 Release。
+
 ## 6. 已实测验证
 
 在本机执行并通过：
@@ -219,6 +238,7 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 - `pnpm build`：core、cli、web 均构建成功。
 - CLI：`wenmo-3cases.mlk` 输出 4 条命主（含 1 条 `ta=14` 自定义分组警告），`wenmo-2cases.mlk` 输出 1 条（跳过 1 行分组配置）；v0.2.1 修复了 `-o/--out`、`--password`、`--password-file`、`-f/--format` 位于参数末尾缺乏值时的静默处理，`--password-file` 按文档只取首行并去除 UTF-8 BOM。
 - 网页版无头浏览器 E2E：上传 `.mlk` → 列表显示 4 条 → 改姓名/标签/备注 → 小节模板编辑 → 切回自由模式 Markdown 完整 → 导出命例包/CSV/Markdown 内容校验通过 → 刷新页面后编辑仍在。`.tyzw` E2E（合成样本）：上传 → 弹出备份口令框 → 错误口令提示并重新弹窗 → 正确口令后列表显示 3 条 → 恢复条与笔记附件展示正确 → 导出命例包 `source.parser=taiyang-tyzw` → 刷新后仍可导出。
+- v0.3.0 分类显示 E2E（无头 Chromium，夹具 4 条：家人 2 / 朋友 1 / 其他 1，27/27 通过）：chips 计数与顺序、默认仅展开当前选中组、手动展开持久化 `collapsedGroups`、分类 chip 单选与再次点击回到「全部」、搜索自动展开折叠的匹配组且清空后恢复折叠、批量模式下组头全选、移动 1 条到「同学」后 chips/分组实时更新且目标组展开、点「撤销」恢复原分类与分组、详情页改分类实时移动卡片并保持选中、刷新后保留折叠状态并重置 chip 筛选、760px 窄屏正常渲染；页面无报错。旧版 `.mlk` / `.tyzw` E2E 回归通过。
 - 跨项目联调：独立工具生成的命例包交给随缘测 `parseImportFile` 解析，得到 `format=suiyuan-casepack`、4 条草稿，备注、总结、标签、生辰字段完整；`formatVersion=2` 被 `newerFormatVersion` 拒绝；CSV 模板新增列解析正常。
 - 随缘测：`apps/web` `tsc --noEmit` 通过；`normalizeZiweiChartCase` 保留 1600 字备注、去除重复标签、旧记录无 `summary/tags` 仍可读取，导出 payload 包含新字段。
 
@@ -229,7 +249,7 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 3. **DES 密钥硬编码**（`56965747`）：文墨改版后可能无法解密；此时返回明确的「加密/解密失败」结构而不是崩溃，可改用随缘测 CSV 模板或反馈样本。
 4. **不写回 `.mlk`**：只做导入导出与档案整理，不生成 `.mlk`，避免写坏客户端命例库。
 5. **自定义分组**：`ta=8~14` 目前归入「其他」，分组配置行里的自定义名称只被提取到 `structure.groups`，暂不映射为随缘测分类。
-6. **桌面版**：本机缺 Rust 工具链，Tauri 壳未实际构建，见 §2.3。
+6. **桌面版**：开发机缺 Rust / MSVC 工具链，本机未执行 `dev` / `bundle`；Windows 安装包由 GitHub Actions `windows-latest` 构建并发布到 Release（见 §2.3），未做代码签名（SmartScreen 会提示未知发布者）。
 7. 随缘测侧「分系统点评 `notes.bySystem`」暂未落库，只随命例包保留。
 8. **`.tyzw` 需要备份口令**：PBKDF2-HMAC-SHA256 600,000 次 + AES-256-GCM，口令丢失无法恢复；本工具不保存口令。PBKDF2 在浏览器 Worker 中约 0.3–1 秒完成。
 9. **`.tyzw` 仅支持 `TYZW-CASEBOOK/1`**：高版本头直接拒绝并提示；备份里的 `auto`、`zoneCountry`、`manualLon`、`dst`、`saveRecord` 不映射，保留在 `source.raw`；`dst=true` 只写提示（BirthProfile 无夏令时字段）；`timezone` 仅识别常见 UTC 偏移（-11 ~ +14，见 `timezoneLabelForOffset`），罕见偏移提示后按 `Asia/Shanghai` 保存（原值仍在 `source.raw`）。

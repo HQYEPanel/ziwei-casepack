@@ -1,10 +1,11 @@
-import type { Subject } from '@ziwei-casepack/core';
+import { CHART_CATEGORIES, type ChartCategory, type Subject } from '@ziwei-casepack/core';
 
 export const WORKSPACE_KEY = 'ziwei-casepack.workspace.v1';
 
 export type SourceParser = 'wenmo-mlk' | 'taiyang-tyzw' | 'mixed';
 
 const SOURCE_PARSERS = new Set<string>(['wenmo-mlk', 'taiyang-tyzw', 'mixed']);
+const CATEGORY_IDS = new Set<string>(CHART_CATEGORIES.map((c) => c.id));
 
 export interface WorkspaceState {
   version: 1;
@@ -14,6 +15,19 @@ export interface WorkspaceState {
   selectedId?: string;
   templateMode?: boolean;
   parser?: SourceParser;
+  /** Sidebar groups folded by the user; absent in older workspaces. */
+  collapsedGroups?: ChartCategory[];
+}
+
+function readCollapsedGroups(value: unknown): ChartCategory[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: ChartCategory[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && CATEGORY_IDS.has(item) && !out.includes(item as ChartCategory)) {
+      out.push(item as ChartCategory);
+    }
+  }
+  return out;
 }
 
 function looksLikeSubject(value: unknown): value is Subject {
@@ -50,6 +64,7 @@ export function loadWorkspace(): WorkspaceState | null {
         typeof parsed.parser === 'string' && SOURCE_PARSERS.has(parsed.parser)
           ? (parsed.parser as SourceParser)
           : undefined,
+      collapsedGroups: readCollapsedGroups(parsed.collapsedGroups),
     };
   } catch {
     return null;
