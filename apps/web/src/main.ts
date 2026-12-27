@@ -7,6 +7,7 @@ import {
   categoryLabel,
   subjectsToCsv,
   subjectsToMarkdown,
+  TOOL_VERSION,
   isTyzwBytes,
   type BirthProfile,
   type ChartCategory,
@@ -41,6 +42,9 @@ interface BannerAction {
 type CategoryFilter = 'all' | ChartCategory;
 
 const CATEGORY_IDS = new Set<string>(CHART_CATEGORIES.map((c) => c.id));
+
+/** Shown in the footer so users can tell which build they are running. */
+const BUILD_STAMP = `${TOOL_VERSION}${typeof __BUILD_TIME__ === 'string' && __BUILD_TIME__ ? ` · 构建 ${__BUILD_TIME__}` : ''}`;
 
 /** Default folding: everything folded except the category of the current subject. */
 function defaultCollapsed(subjects: Subject[], current?: ChartCategory): Set<ChartCategory> {
@@ -191,12 +195,27 @@ function render(): void {
         <span class="local-badge" title="解密与解析都在浏览器内完成，文件不会上传">本地解析 · 不上传</span>
       </div>
       <div class="actions">
-        <button id="btn-import" class="btn primary" ${state.busy ? 'disabled' : ''}>导入 .mlk / .tyzw</button>
-        <button id="btn-export-pack" class="btn" ${count === 0 ? 'disabled' : ''} title="生成随缘测可直接导入的命例包 JSON">随缘测命例包</button>
-        <button id="btn-export-csv" class="btn" ${count === 0 ? 'disabled' : ''}>CSV</button>
-        <button id="btn-export-json" class="btn" ${count === 0 ? 'disabled' : ''}>JSON</button>
-        <button id="btn-export-md" class="btn" ${count === 0 ? 'disabled' : ''}>Markdown</button>
-        <button id="btn-clear" class="btn ghost" ${count === 0 ? 'disabled' : ''}>清空</button>
+        <button id="btn-import" class="btn primary" type="button" ${state.busy ? 'disabled' : ''}>导入 .mlk / .tyzw</button>
+        <div class="export-wrap">
+          <button id="btn-export" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" ${count === 0 ? 'disabled' : ''}>
+            导出 <span class="caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="menu" id="export-menu" role="menu" aria-label="导出格式" hidden>
+            <button id="btn-export-pack" class="menu-item" type="button" role="menuitem">
+              <b>随缘测命例包</b><small>可直接导入随缘测</small>
+            </button>
+            <button id="btn-export-csv" class="menu-item" type="button" role="menuitem">
+              <b>CSV</b><small>表格，UTF-8 带 BOM</small>
+            </button>
+            <button id="btn-export-json" class="menu-item" type="button" role="menuitem">
+              <b>JSON</b><small>完整命主数组</small>
+            </button>
+            <button id="btn-export-md" class="menu-item" type="button" role="menuitem">
+              <b>Markdown</b><small>命主档案</small>
+            </button>
+          </div>
+        </div>
+        <button id="btn-clear" class="btn ghost" type="button" ${count === 0 ? 'disabled' : ''}>清空</button>
       </div>
     </header>
     ${
@@ -220,7 +239,10 @@ function render(): void {
     </main>
     <footer class="footer">
       <span>所有解析、加解密均在当前浏览器本地完成，文件不会离开本机。</span>
-      <span>命例包格式 <code>suiyuan-casepack v1</code> · 输出到随缘测命例库</span>
+      <span class="footer-meta">
+        <span>命例包格式 <code>suiyuan-casepack v1</code></span>
+        <span class="ver" title="页面版本号，用于确认是否为最新构建">v${esc(BUILD_STAMP)}</span>
+      </span>
     </footer>
     <input id="file-input" type="file" accept=".mlk,.tyzw,application/octet-stream" multiple hidden />
   `;
@@ -258,9 +280,9 @@ function renderSubjectItem(s: Subject): string {
     <span class="si-top">
       <span class="si-name" data-name-for="${esc(s.id)}">${esc(s.name)}</span>
       ${s.needsReview ? '<span class="dot-warn" title="待核验">!</span>' : ''}
+      ${s.notes.shared.trim() ? '<span class="si-note-dot" title="已有论命笔记"></span>' : ''}
     </span>
-    <span class="si-meta">${s.gender === 'female' ? '女' : '男'} · ${esc(categoryLabel(s.category))}${s.notes.shared.trim() ? ' · 已有笔记' : ''}</span>
-    <span class="si-birth">${esc(s.birthSummary)}</span>
+    <span class="si-meta">${s.gender === 'female' ? '女' : '男'} · ${esc(s.birthSummary)}</span>
     ${tags}`;
   if (state.batchMode) {
     const checked = state.batchSelected.has(s.id);
@@ -292,16 +314,9 @@ function renderSidebar(count: number, reviewCount: number): string {
   if (state.categoryFilter !== 'all' && !present.has(state.categoryFilter)) {
     state.categoryFilter = 'all';
   }
+  const filtering = state.categoryFilter !== 'all';
 
   const orderedCats = CHART_CATEGORIES.map((c) => c.id).filter((id) => present.has(id));
-  const chips = [
-    `<button type="button" class="chip${state.categoryFilter === 'all' ? ' active' : ''}" data-chip="all" aria-pressed="${state.categoryFilter === 'all'}">全部 <b>${count}</b></button>`,
-    ...orderedCats.map((id) => {
-      const on = state.categoryFilter === id;
-      return `<button type="button" class="chip${on ? ' active' : ''}" data-chip="${esc(id)}" aria-pressed="${on}">${esc(categoryLabel(id))} <b>${counts.get(id) ?? 0}</b></button>`;
-    }),
-  ].join('');
-
   const visible = visibleByFilterAndQuery();
   const grouped = new Map<ChartCategory, Subject[]>();
   for (const s of visible) {
@@ -309,32 +324,40 @@ function renderSidebar(count: number, reviewCount: number): string {
     if (list) list.push(s);
     else grouped.set(s.category, [s]);
   }
-  const groupCats = orderedCats.filter((id) => grouped.has(id));
+  // Directory rows: while searching only categories with hits are listed; otherwise every
+  // category present in the workspace stays visible so one click switches the filter.
+  const rowCats = searching ? orderedCats.filter((id) => grouped.has(id)) : orderedCats;
 
-  const groupsHtml = groupCats
+  const groupsHtml = rowCats
     .map((cat) => {
       const list = grouped.get(cat) ?? [];
-      const collapsed = !searching && state.collapsed.has(cat);
+      const inFilter = !filtering || state.categoryFilter === cat;
+      const folded = !searching && state.collapsed.has(cat);
+      const expanded = inFilter && list.length > 0 && !folded;
       const chosen = list.filter((s) => state.batchSelected.has(s.id)).length;
       const allChosen = chosen > 0 && chosen === list.length;
       const someChosen = chosen > 0 && chosen < list.length;
-      const groupCheck = state.batchMode
-        ? `<label class="sgroup-check">
-            <input type="checkbox" data-group-check="${esc(cat)}" ${allChosen ? 'checked' : ''} ${someChosen ? 'data-indeterminate="1"' : ''} aria-label="全选本组" />
-            <span>全选</span>
-          </label>`
-        : '';
+      const groupCheck =
+        state.batchMode && inFilter
+          ? `<label class="sgroup-check" title="全选本组">
+              <input type="checkbox" data-group-check="${esc(cat)}" ${allChosen ? 'checked' : ''} ${someChosen ? 'data-indeterminate="1"' : ''} aria-label="全选${esc(categoryLabel(cat))}本组" />
+              <span>全选</span>
+            </label>`
+          : '';
+      const arrowDisabled = searching || !inFilter;
       return `
-        <section class="sgroup" data-group="${esc(cat)}">
-          <div class="sgroup-head">
-            <button type="button" class="sgroup-toggle" data-toggle="${esc(cat)}" aria-expanded="${collapsed ? 'false' : 'true'}"${searching ? ' disabled title="搜索时自动展开匹配的分组"' : ''}>
-              <span class="sgroup-arrow" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
+        <section class="sgroup" data-group="${esc(cat)}"${inFilter ? '' : ' data-inactive="1"'}>
+          <div class="cat-row${state.categoryFilter === cat ? ' active' : ''}">
+            <button type="button" class="cat-arrow" data-toggle="${esc(cat)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-label="${expanded ? '折叠' : '展开'}「${esc(categoryLabel(cat))}」"${arrowDisabled ? ' disabled' : ''}>
+              ${expanded ? '▾' : '▸'}
+            </button>
+            <button type="button" class="cat-name" data-chip="${esc(cat)}" aria-pressed="${state.categoryFilter === cat}">
               <span class="sgroup-label">${esc(categoryLabel(cat))}</span>
-              <span class="sgroup-count">${list.length}</span>
+              <b class="sgroup-count">${counts.get(cat) ?? 0}</b>
             </button>
             ${groupCheck}
           </div>
-          <ul class="subject-list"${collapsed ? ' hidden' : ''}>${list.map(renderSubjectItem).join('')}</ul>
+          <ul class="subject-list"${expanded ? '' : ' hidden'}>${list.map(renderSubjectItem).join('')}</ul>
         </section>`;
     })
     .join('');
@@ -351,6 +374,14 @@ function renderSidebar(count: number, reviewCount: number): string {
         <button id="batch-apply" class="btn primary small" type="button" ${state.batchSelected.size === 0 ? 'disabled' : ''}>移动</button>
       </div>`
     : '';
+
+  const allActive = state.categoryFilter === 'all';
+  const allRow = `<button type="button" class="cat-row cat-all${allActive ? ' active' : ''}" data-chip="all" aria-pressed="${allActive}">
+      <span class="cat-name">
+        <span class="sgroup-label">全部</span>
+        <b class="sgroup-count">${count}</b>
+      </span>
+    </button>`;
 
   return `
     <aside class="sidebar">
@@ -372,15 +403,11 @@ function renderSidebar(count: number, reviewCount: number): string {
               <input id="search-input" class="search" type="search" placeholder="搜索姓名 / 标签 / 分类" value="${esc(state.query)}" />
               <button id="btn-batch" class="btn small${state.batchMode ? ' primary' : ''}" type="button" aria-pressed="${state.batchMode}">${state.batchMode ? '完成' : '批量'}</button>
             </div>
-            <div class="chips" role="group" aria-label="按分类筛选">${chips}</div>
-            ${batchBar}`
-          : ''
-      }
-      ${
-        count > 0
-          ? groupCats.length
-            ? `<div class="sgroups">${groupsHtml}</div>`
-            : '<p class="list-empty">没有匹配的命主</p>'
+            ${batchBar}
+            <nav class="cat-nav" aria-label="按分类筛选与折叠">
+              ${allRow}
+              ${groupsHtml || (searching ? '<p class="list-empty">没有匹配的命主</p>' : '')}
+            </nav>`
           : ''
       }
     </aside>`;
@@ -422,7 +449,6 @@ function renderDetail(): string {
       <div class="detail-head">
         <input id="f-name" class="name-input" value="${esc(s.name)}" maxlength="40" aria-label="命主姓名" />
         ${s.needsReview ? '<span class="badge warn" title="公历换算为推测结果，请人工核对">待核验</span>' : '<span class="badge ok">生辰已解析</span>'}
-        <span class="badge">${esc(categoryLabel(s.category))}</span>
       </div>
 
       <div class="field-row">
@@ -446,7 +472,8 @@ function renderDetail(): string {
           : ''
       }
 
-      <div class="card">
+      <div class="detail-grid">
+      <div class="card card-birth">
         <div class="card-head"><h3>生辰资料</h3><span class="muted">${esc(modeLabel(b.calendarMode))}</span></div>
         <div class="kv">
           <div><span>公历</span><b>${esc(b.solarDate)} ${pad2(b.solarHour)}:${pad2(b.solarMinute)}${shichen ? `（${esc(shichen)}）` : ''}</b></div>
@@ -463,7 +490,7 @@ function renderDetail(): string {
         }
       </div>
 
-      <div class="card">
+      <div class="card card-remark">
         <div class="card-head">
           <h3>来源备注</h3>
           <span class="muted">来自文墨「备注」或太阳紫微命例备注，导入随缘测后写入命例备注</span>
@@ -471,7 +498,7 @@ function renderDetail(): string {
         <textarea id="f-remark" class="remark" rows="4" placeholder="命例备注（无内容可留空）">${esc(s.remark)}</textarea>
       </div>
 
-      <div class="card">
+      <div class="card card-notes">
         <div class="card-head">
           <h3>论命笔记</h3>
           <label class="switch">
@@ -485,6 +512,7 @@ function renderDetail(): string {
             ? '打开小节模板时，内容以 Markdown 二级标题保存在同一条论命笔记里；关闭开关可整体自由编辑。'
             : '自由填写 Markdown；随时可切换到小节模板，已有内容不会丢失。'
         }</p>
+      </div>
       </div>
 
       <details class="card raw">
@@ -540,10 +568,18 @@ function bindEvents(): void {
     input.value = '';
   });
 
-  on('btn-export-pack', 'click', exportPack);
-  on('btn-export-csv', 'click', exportCsv);
-  on('btn-export-json', 'click', exportJson);
-  on('btn-export-md', 'click', exportMarkdown);
+  on('btn-export', 'click', (e) => {
+    e.stopPropagation();
+    toggleExportMenu();
+  });
+  const runExport = (fn: () => void) => () => {
+    closeExportMenu();
+    fn();
+  };
+  on('btn-export-pack', 'click', runExport(exportPack));
+  on('btn-export-csv', 'click', runExport(exportCsv));
+  on('btn-export-json', 'click', runExport(exportJson));
+  on('btn-export-md', 'click', runExport(exportMarkdown));
   on('btn-clear', 'click', clearAll);
 
   document.querySelector('[data-dismiss]')?.addEventListener('click', () => {
@@ -557,6 +593,70 @@ function bindEvents(): void {
   bindSidebar();
   bindDetail();
 }
+
+/** Apply a category filter from the sidebar directory and keep the detail pane in sync. */
+function selectCategory(chip: string): void {
+  if (chip === 'all' || state.categoryFilter === chip) {
+    state.categoryFilter = 'all';
+    renderSidebarOnly({ resetScroll: true });
+    return;
+  }
+  if (!CATEGORY_IDS.has(chip)) return;
+  const category = chip as ChartCategory;
+  state.categoryFilter = category;
+  state.collapsed.delete(category);
+  // If the selected subject is outside the chosen category, jump to its first match so
+  // clicking a category always gives visible feedback on the right as well.
+  const current = selected();
+  if (!current || current.category !== category) {
+    const keyword = state.query.trim().toLowerCase();
+    const first = state.subjects.find((s) => s.category === category && matchesQuery(s, keyword));
+    if (first) {
+      state.selectedId = first.id;
+      persistNow();
+      render();
+      scrollSidebarTop();
+      return;
+    }
+  }
+  persistNow();
+  renderSidebarOnly({ resetScroll: true });
+}
+
+function scrollSidebarTop(): void {
+  const sidebar = document.querySelector<HTMLElement>('.sidebar');
+  if (sidebar) sidebar.scrollTop = 0;
+}
+
+function closeExportMenu(): void {
+  const menu = document.getElementById('export-menu');
+  const btn = document.getElementById('btn-export');
+  if (menu) menu.setAttribute('hidden', '');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleExportMenu(): void {
+  const menu = document.getElementById('export-menu');
+  const btn = document.getElementById('btn-export');
+  if (!menu || !btn) return;
+  if (menu.hasAttribute('hidden')) {
+    menu.removeAttribute('hidden');
+    btn.setAttribute('aria-expanded', 'true');
+  } else {
+    closeExportMenu();
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('export-menu');
+  if (!menu || menu.hasAttribute('hidden')) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target || !target.closest('.export-wrap')) closeExportMenu();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeExportMenu();
+});
 
 /** Attach handlers inside the sidebar markup (shared by full and sidebar-only renders). */
 function bindSidebar(): void {
@@ -584,14 +684,7 @@ function bindSidebar(): void {
 
   document.querySelectorAll<HTMLButtonElement>('[data-chip]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const chip = btn.dataset.chip ?? 'all';
-      if (chip === 'all' || state.categoryFilter === chip) {
-        state.categoryFilter = 'all';
-      } else if (CATEGORY_IDS.has(chip)) {
-        state.categoryFilter = chip as ChartCategory;
-        state.collapsed.delete(chip as ChartCategory);
-      }
-      renderSidebarOnly();
+      selectCategory(btn.dataset.chip ?? 'all');
     });
   });
 
@@ -599,6 +692,10 @@ function bindSidebar(): void {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       const cat = btn.dataset.toggle as ChartCategory;
+      if (state.categoryFilter !== 'all' && state.categoryFilter !== cat) {
+        selectCategory(cat);
+        return;
+      }
       if (state.collapsed.has(cat)) state.collapsed.delete(cat);
       else state.collapsed.add(cat);
       persistNow();
@@ -652,10 +749,10 @@ function bindSidebar(): void {
 }
 
 /** Re-render only the sidebar (keeps scroll position; optionally keeps caret in the search box). */
-function renderSidebarOnly(options: { keepSearchFocus?: boolean } = {}): void {
+function renderSidebarOnly(options: { keepSearchFocus?: boolean; resetScroll?: boolean } = {}): void {
   const sidebar = document.querySelector<HTMLElement>('.sidebar');
   if (!sidebar) return;
-  const scrollTop = sidebar.scrollTop;
+  const scrollTop = options.resetScroll ? 0 : sidebar.scrollTop;
   const count = state.subjects.length;
   const reviewCount = state.subjects.filter((s) => s.needsReview).length;
   sidebar.outerHTML = renderSidebar(count, reviewCount);
