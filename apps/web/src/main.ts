@@ -171,8 +171,50 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+type SaveStatus = 'idle' | 'saving' | 'auto' | 'manual';
+
 let persistTimer: number | undefined;
-function persistNow(): void {
+let saveStatus: SaveStatus = 'idle';
+let lastSavedAt: Date | null = null;
+let toastTimer: number | undefined;
+
+function clockText(d: Date): string {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function saveStatusText(): string {
+  if (saveStatus === 'saving') return '保存中…';
+  if (saveStatus === 'auto' && lastSavedAt) return `✓ 已自动保存 · ${clockText(lastSavedAt)}`;
+  if (saveStatus === 'manual' && lastSavedAt) return `✓ 已保存 · ${clockText(lastSavedAt)}`;
+  return '自动保存已开启';
+}
+
+/** Update every save indicator in place; never re-renders the page (keeps caret/focus). */
+function updateSaveIndicators(): void {
+  const text = saveStatusText();
+  document.querySelectorAll<HTMLElement>('[data-save-status]').forEach((el) => {
+    el.textContent = text;
+    el.dataset.state = saveStatus;
+  });
+}
+
+function showSaveToast(text: string): void {
+  const toast = document.getElementById('save-toast');
+  if (!toast) return;
+  toast.textContent = text;
+  toast.removeAttribute('hidden');
+  if (toastTimer !== undefined) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastTimer = undefined;
+    toast?.setAttribute('hidden', '');
+  }, 2200);
+}
+
+function persistNow(options: { manual?: boolean } = {}): void {
+  if (persistTimer !== undefined) {
+    window.clearTimeout(persistTimer);
+    persistTimer = undefined;
+  }
   saveWorkspace({
     fileName: state.fileName,
     subjects: state.subjects,
@@ -181,13 +223,26 @@ function persistNow(): void {
     parser: state.parser,
     collapsedGroups: [...state.collapsed],
   });
+  lastSavedAt = new Date();
+  saveStatus = options.manual ? 'manual' : 'auto';
+  updateSaveIndicators();
 }
 function schedulePersist(): void {
   if (persistTimer !== undefined) window.clearTimeout(persistTimer);
+  saveStatus = 'saving';
+  updateSaveIndicators();
   persistTimer = window.setTimeout(() => {
     persistTimer = undefined;
     persistNow();
   }, 250);
+}
+
+/** Explicit save (button or Ctrl/Cmd+S): writes immediately without a full re-render. */
+function manualSave(): void {
+  if (state.subjects.length === 0) return;
+  persistNow({ manual: true });
+  const at = lastSavedAt ? clockText(lastSavedAt) : '';
+  showSaveToast(`✓ 已保存到本机浏览器${at ? ` · ${at}` : ''}`);
 }
 
 function setMessage(kind: MessageKind, text: string): void {
@@ -287,11 +342,13 @@ function render(): void {
       </span>
     </footer>
     <input id="file-input" type="file" accept=".mlk,.tyzw,application/octet-stream" multiple hidden />
+    <div id="save-toast" class="save-toast" role="status" aria-live="polite" hidden></div>
   `;
 
   bindEvents();
   const detail = document.querySelector<HTMLElement>('.detail');
   if (detail) detail.scrollTop = scrollTop;
+  updateSaveIndicators();
 }
 
 function matchesQuery(s: Subject, keyword: string): boolean {
@@ -506,6 +563,10 @@ function renderDetail(): string {
       <div class="detail-head">
         <input id="f-name" class="name-input" value="${esc(s.name)}" maxlength="40" aria-label="命主姓名" />
         ${s.needsReview ? '<span class="badge warn" title="公历换算为推测结果，请人工核对">待核验</span>' : '<span class="badge ok">生辰已解析</span>'}
+        <span class="save-group">
+          <span class="save-status" data-save-status data-state="idle" role="status" aria-live="polite">自动保存已开启</span>
+          <button id="btn-save" class="btn small save-btn" type="button" title="立即保存到本机（Ctrl+S）">保存</button>
+        </span>
       </div>
 
       <div class="field-row">
@@ -550,24 +611,28 @@ function renderDetail(): string {
       <div class="card card-remark">
         <div class="card-head">
           <h3>来源备注</h3>
-          <span class="muted">来自文墨「备注」或太阳紫微命例备注，导入随缘测后写入命例备注</span>
+          <span class="save-status card-save" data-save-status data-state="idle">自动保存已开启</span>
         </div>
+        <p class="hint">来自文墨「备注」或太阳紫微命例备注，导入随缘测后写入命例备注；修改会自动保存在本机。</p>
         <textarea id="f-remark" class="remark" rows="4" placeholder="命例备注（无内容可留空）">${esc(s.remark)}</textarea>
       </div>
 
       <div class="card card-notes">
         <div class="card-head">
           <h3>论命笔记</h3>
-          <label class="switch">
-            <input type="checkbox" id="f-template" ${state.templateMode ? 'checked' : ''} />
-            <span>按小节填写（A+B 混合）</span>
-          </label>
+          <div class="card-head-side">
+            <span class="save-status card-save" data-save-status data-state="idle">自动保存已开启</span>
+            <label class="switch">
+              <input type="checkbox" id="f-template" ${state.templateMode ? 'checked' : ''} />
+              <span>按小节填写（A+B 混合）</span>
+            </label>
+          </div>
         </div>
         ${state.templateMode ? renderTemplateEditor(s) : renderFreeNotes(s)}
         <p class="hint">${
           state.templateMode
-            ? '打开小节模板时，内容以 Markdown 二级标题保存在同一条论命笔记里；关闭开关可整体自由编辑。'
-            : '自由填写 Markdown；随时可切换到小节模板，已有内容不会丢失。'
+            ? '打开小节模板时，内容以 Markdown 二级标题保存在同一条论命笔记里；关闭开关可整体自由编辑。修改会自动保存。'
+            : '自由填写 Markdown；随时可切换到小节模板，已有内容不会丢失。修改会自动保存，也可点上方「保存」或按 Ctrl+S。'
         }</p>
       </div>
       </div>
@@ -638,6 +703,7 @@ function bindEvents(): void {
   on('btn-export-json', 'click', runExport(exportJson));
   on('btn-export-md', 'click', runExport(exportMarkdown));
   on('btn-clear', 'click', clearAll);
+  on('btn-save', 'click', () => manualSave());
 
   on('btn-storage-dismiss', 'click', () => {
     setStorageNoticeDismissed(true);
@@ -754,6 +820,12 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeExportMenu();
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+    // Keep the browser "save page" dialog out of the way and persist the workspace instead.
+    if (state.subjects.length === 0 || document.querySelector('.pwd-overlay')) return;
+    e.preventDefault();
+    manualSave();
+  }
 });
 
 /** Attach handlers inside the sidebar markup (shared by full and sidebar-only renders). */
@@ -1269,6 +1341,8 @@ function clearAll(): void {
   state.batchTarget = 'family';
   state.message = { kind: 'info', text: '已清空当前工作区。' };
   clearWorkspace();
+  saveStatus = 'idle';
+  lastSavedAt = null;
   render();
 }
 

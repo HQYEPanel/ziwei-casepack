@@ -1,6 +1,6 @@
 {
   "name": "@ziwei-casepack/cli",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "type": "module",
   "description": "CLI: convert Wenmo Tianji .mlk case libraries and Taiyang Ziwei .tyzw backups into Suiyuan Ce case packs / CSV / JSON / Markdown.",
   "license": "MIT",

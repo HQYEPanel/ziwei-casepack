@@ -12,6 +12,13 @@
 > [!WARNING]
 > **在线演示站不保存你的数据**：命例与笔记只存在当前浏览器的 `localStorage`（键 `ziwei-casepack.workspace.v1`），清理浏览器缓存、无痕窗口、换浏览器或换设备都会丢失，且没有云同步。请用完立刻用「导出 ▾」保存命例包 / CSV / JSON / Markdown 备份；长期使用建议下载[桌面版](#23-桌面版windows--tauri-2)，并同样定期导出备份。
 
+> [!IMPORTANT]
+> **下载 Windows 桌面版前必读（SmartScreen 提示）**：桌面安装包**未做代码签名**，首次运行 `setup.exe` / `portable.exe` 会弹出「Windows 已保护你的电脑 · 发布者未知」，这是未签名程序的正常拦截，不是报错。操作两步：
+> 1. 第一屏点击蓝色 **「更多信息」**；
+> 2. 展开后点击 **「仍要运行」**。
+>
+> 三个安装文件（NSIS setup、MSI、portable）都会遇到；**不想处理提示可直接用[在线网页版](https://hqyepanel.github.io/ziwei-casepack/)**（无需安装、不触发 SmartScreen，数据记得用「导出 ▾」备份）。安全自证：源码公开可审、由 GitHub Actions `windows-latest` 构建、Release 附 `SHA256SUMS.txt` 可校验，也可按 §2.3 自行构建。详见[为什么会出现 SmartScreen 提示](#为什么会出现-smartscreen-提示)。
+
 仓库名 `ziwei-casepack` 为中性名，不包含文墨天机或太阳紫微的安装包、图标或二进制。
 
 ---
@@ -61,9 +68,10 @@ pnpm --filter @ziwei-casepack/web preview   # 本地预览 dist
    - 自由模式：一个 Markdown 文本框；
    - 小节模板：格局印象 / 性格 / 事业 / 婚姻感情 / 健康 / 用神建议 / 应验记录。
    - 两种模式共用 `notes.shared` 一个字段，模板内容以 `## 标题` 形式存成 Markdown，切换不丢内容；无法识别的旧内容自动保留在「其他」。
-5. **详情布局**：宽屏（≥1180px）左右双列——左列「生辰资料 + 来源备注」，右列「论命笔记」并撑满高度；窄屏单列时论命笔记排在生辰资料之后、来源备注之前。页脚显示版本号与构建日期（如 `v0.4.2 · 构建 2026-12-28`），可用来确认是否最新版。
+5. **详情布局与保存反馈**：宽屏（≥1040px）左右双列——左列「生辰资料 + 来源备注」，右列「论命笔记」并撑满高度；窄屏单列时论命笔记排在生辰资料之后、来源备注之前。**所有修改自动保存**（250ms 防抖写入 `localStorage`）：详情头部显示保存状态（`自动保存已开启` → 输入时 `保存中…` → `✓ 已自动保存 · HH:MM`），来源备注与论命笔记卡片头也各有同步状态位；旁边有显式 **「保存」** 按钮（或按 `Ctrl+S`）立即写入并提示「✓ 已保存到本机浏览器」，不重绘页面、不丢输入焦点。页脚显示版本号与构建日期（如 `v0.4.3 · 构建 2026-12-28`），可用来确认是否最新版。
 6. **数据保存（请务必看）**：编辑内容只保存在当前浏览器 / 本机 WebView 的 `localStorage`（键 `ziwei-casepack.workspace.v1`），不会上传，**也不会自动备份**，且没有云同步。清理浏览器缓存、使用无痕窗口、换浏览器 / 换设备、卸载应用或清理 WebView 数据都会丢失；请随时用「导出 ▾」保存备份，也可随时「清空」。网页版顶部有常驻数据保存提醒（演示站写「在线演示站 · 数据只存在当前浏览器」，桌面版 / 自托管写「数据只保存在本机」），可点「知道了」关闭，页脚「数据保存说明」可重新显示；导入 / 导出成功提示也会提醒保存备份。
-7. 顶部「导出 ▾」下拉：**随缘测命例包 JSON**、CSV（UTF-8 BOM）、JSON（完整命主数组）、Markdown 档案；点空白处或按 `Esc` 关闭。命例包的 `source.parser` 记录来源（`wenmo-mlk` / `taiyang-tyzw` / 混合导入时为 `mixed`）。
+7. **固定视口布局（整页不滚动）**：桌面 / 宽屏下应用高度固定为窗口高度（`100dvh`），顶栏、提醒条、提示条与页脚固定，**只有侧栏目录和详情内容区各自内部滚动**，整页不再出现滚动条；矮窗口（高度 ≤720px）自动压缩顶栏与间距，860×560 最小窗口下也能完整显示顶栏、侧栏、详情与页脚。窗口宽度 <800px（手机 / 极窄窗口）时回退为单列整页滚动。
+8. 顶部「导出 ▾」下拉：**随缘测命例包 JSON**、CSV（UTF-8 BOM）、JSON（完整命主数组）、Markdown 档案；点空白处或按 `Esc` 关闭。命例包的 `source.parser` 记录来源（`wenmo-mlk` / `taiyang-tyzw` / 混合导入时为 `mixed`）。
 
 ### 2.2 CLI
 
@@ -91,13 +99,32 @@ pnpm cli -- 太阳紫微命例-2026-12-27.tyzw --password-file pwd.txt -f markdo
 
 **普通用户（推荐）**：到 [Releases](https://github.com/HQYEPanel/ziwei-casepack/releases) 下载 Windows 桌面版：
 
-| 文件 | 说明 |
-|---|---|
-| `Ziwei.Casepack_<版本>_x64-setup.exe` | NSIS 安装包，双击安装后从开始菜单启动 |
-| `Ziwei.Casepack_<版本>_x64_en-US.msi` | MSI 安装包（企业分发 / 静默安装） |
-| `Ziwei-Casepack-<版本>-portable.exe` | 免安装单文件，双击即用（可放 U 盘） |
+| 文件 | 说明 | 首次运行提示 |
+|---|---|---|
+| `Ziwei.Casepack_<版本>_x64-setup.exe` | NSIS 安装包，双击安装后从开始菜单启动 | SmartScreen 两屏提示（更多信息 → 仍要运行） |
+| `Ziwei.Casepack_<版本>_x64_en-US.msi` | MSI 安装包（企业分发 / 静默安装） | 部分环境提示，企业静默安装可绕过 |
+| `Ziwei-Casepack-<版本>-portable.exe` | 免安装单文件，双击即用（可放 U 盘） | SmartScreen 两屏提示（更多信息 → 仍要运行） |
 
-桌面版权重与网页版完全一致，数据保存在本机 WebView2 用户目录的 `localStorage` 中，不联网、不需要安装 Node/浏览器插件。**数据同样只在本机、不会自动备份**：卸载应用或清理 WebView2 数据都会丢失，请定期用「导出 ▾」保存备份。需要系统已安装 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 已安装，安装包也会在缺失时引导安装）。安装包目前**未做代码签名**，首次运行 Windows SmartScreen 可能提示「未知发布者」，选择「更多信息 → 仍要运行」即可。
+桌面版权重与网页版完全一致，数据保存在本机 WebView2 用户目录的 `localStorage` 中，不联网、不需要安装 Node/浏览器插件。**数据同样只在本机、不会自动备份**：卸载应用或清理 WebView2 数据都会丢失，请定期用「导出 ▾」保存备份。需要系统已安装 **WebView2 Runtime**（Windows 11 自带；Windows 10 一般随 Edge 已安装，安装包也会在缺失时引导安装）。
+
+**窗口尺寸**：默认 `1100×720`，启动时由 `apps/desktop/src-tauri/src/lib.rs` 读取当前显示器工作区（按 `scale_factor` 换算逻辑像素，取不超过「可用尺寸 − 80px」的值，最小 `860×560`）并居中显示。1366×768 笔记本或 150% 缩放的屏幕首次打开也不会超出屏幕底部，无需手动调整窗口。
+
+#### 为什么会出现 SmartScreen 提示
+
+安装包目前**未做代码签名**（代码签名证书需付费或开源审核，如 SignPath Foundation / Certum 开源版），Windows 无法识别发行者，因此首次运行会显示蓝色全屏的「Windows 已保护你的电脑」，发行者为「发布者未知」。这不是报错，也不是文件损坏。
+
+操作步骤（`setup.exe` 与 `portable.exe` 相同，共两屏）：
+
+1. 第一屏只显示「Windows 已保护你的电脑」和蓝色 **「更多信息」** 链接，点击 **「更多信息」**；
+2. 展开后显示应用名与「发行者：发布者未知」，点击 **「仍要运行」** 即可启动。
+
+MSI 在部分环境也会提示，企业批量部署可用 `msiexec /i Ziwei.Casepack_<版本>_x64_en-US.msi /qn` 静默安装绕过。
+
+如仍不放心，可任选一种方式自证：
+
+- **核对哈希**：Release 附有 `SHA256SUMS.txt`，下载后执行 `certutil -hashfile Ziwei-Casepack-v<版本>-portable.exe SHA256`（或 `sha256sum <文件>`），与文件中的值比对，一致说明下载完整且未被替换；
+- **自行构建**：源码公开可审，按下方命令在本机构建，或查看 GitHub Actions `windows-latest` 的构建日志；
+- **改用网页版**：在线网页版无需安装、不触发 SmartScreen，功能完全一致（记得用「导出 ▾」保存备份）。
 
 桌面壳复用 `apps/web/dist`，配置了窗口、`dragDropEnabled: false`（保证网页拖放导入可用）、限制性 CSP（`default-src 'self'`，仅放行 Vite 开发端口）与本地生成的图标。构建与发布由 GitHub Actions 工作流 [`.github/workflows/desktop.yml`](.github/workflows/desktop.yml) 在 `windows-latest` 上完成（`v*` 标签触发并自动附加到 Release，也可手动 `workflow_dispatch`）。
 
@@ -254,6 +281,14 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 - **分组点击即折叠 / 展开**：点击分类名或行尾箭头走同一逻辑——已展开 → 折叠（若正筛选该分类则同时回到「全部」）；已折叠 → 展开并把筛选切到该分类（右侧切到该分类第一条）；筛选别的分类时点它直接切换并展开；点「全部」回全部不改折叠；搜索中点击分组名仍按搜索筛选；批量模式全选复选框独立，不触发折叠。行尾 SVG chevron 保留为折叠状态指示，目录头「全部折叠」保留。
 - 版本号统一升级至 `0.4.2`（core / cli / web / desktop / Tauri / Cargo）。
 
+**v0.4.3 保存反馈 + 固定视口布局 + 桌面窗口自适应 + SmartScreen 说明**
+
+- **保存反馈**：详情头部新增保存状态位（`自动保存已开启` → 输入时 `保存中…` → `✓ 已自动保存 · HH:MM`）与显式「保存」按钮（`Ctrl+S` 同效）：立即写入 `localStorage`、状态变 `✓ 已保存 · HH:MM` 并弹出「✓ 已保存到本机浏览器」轻提示，不触发全页重绘、不丢输入焦点；来源备注与论命笔记卡片头各有同步状态位。
+- **整页固定视口布局**：`#app` 固定为 `100dvh` 且 `body` 不再整页滚动；顶栏、数据保存提醒条、提示条与页脚为固定项，只有侧栏目录与详情内容区各自内部滚动，去掉 `calc(100vh - 63px - 34px)` 与 `sticky top: 63px` 魔法数字；组头吸顶相对侧栏滚动容器。矮窗口（高度 ≤720px）自动压缩顶栏、提醒条、卡片与页脚间距，≤640px 隐藏顶栏副标题；宽度 <800px 回退为单列整页滚动。宽屏双列断点由 1180px 调整为 1040px（默认 1100×720 窗口即可左右双列）。
+- **桌面窗口自适应**：`tauri.conf.json` 默认窗口降为 `1100×720`、最小 `860×560` 并居中；`src/lib.rs` 启动时读取显示器尺寸（按 `scale_factor` 换算逻辑像素，取不超过「可用尺寸 − 80px」并夹在最小尺寸内），`set_size` + `center`，小屏 / 高缩放电脑首次打开不再超出屏幕。
+- **SmartScreen 与仓库说明**：README 顶部新增「下载 Windows 桌面版前必读」块；§2.3 文件表格新增「首次运行提示」列与独立小节「为什么会出现 SmartScreen 提示」（两屏操作、未签名原因、SHA256 校验命令、自行构建与网页版替代）；GitHub About 描述追加未签名提示；每次 Release 说明固定加「Windows 首次运行提示」段并附 `SHA256SUMS.txt`。
+- 版本号统一升级至 `0.4.3`（core / cli / web / desktop / Tauri / Cargo）。
+
 ## 6. 已实测验证
 
 在本机执行并通过：
@@ -272,6 +307,8 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 - v0.4.1 回归：旧 `.mlk` / 合成 `.tyzw` E2E 通过；真实 `.tyzw` 190 条注入复核（目录 `190 / 16 / 29 / 48 / 97`，默认仅展开当前组、点「其他」约 91ms 完成筛选并切详情、回「全部」保留已展开组），页面无报错。
 - v0.4.2 数据保存提醒 + 分组点击折叠 E2E（无头 Chromium，夹具 4 条，**68/68 通过**）：提醒条首次可见 / 文案含「数据只保存在本机」「没有云同步」「导出 ▾」/「知道了」关闭后独立键持久化 / 刷新仍隐藏 / 页脚「数据保存说明」重新显示；空状态隐私说明与数据保存块并存；导入与导出提示含备份提醒；点击折叠分组 → 展开 + 筛选 + 详情切第一条；点击展开中的当前筛选分组 → 折叠 + 回全部并保留选中；点已展开的非筛选分组 → 仅折叠不筛选；chevron 与分组名行为一致；筛选其他分类直接切换；「全部」不改折叠；全部折叠 / 置灰 / 持久化（`collapseVersion: 2`）；从全折叠点分类名展开并筛选；再次点击当前筛选分组折叠回全部；搜索隐藏箭头并清空后恢复；批量模式全选不触发折叠、移动与撤销；详情改分类实时换组；刷新保留折叠；旧工作区迁移与 v2 空数组信任；双列 / 窄屏回归；页面无报错。
 - v0.4.2 演示站文案复核（`DEMO_SITE=1` 构建）：提醒条为「在线演示站 · 数据只存在当前浏览器：清理浏览器缓存、使用无痕窗口、换浏览器或换设备都会丢失，且没有云同步。请用「导出 ▾」保存命例包 / CSV / JSON / Markdown 备份。」，空状态为「编辑内容只保存在当前浏览器本地…」；默认构建为「数据只保存在本机（localStorage）…」。旧 `.mlk` / 合成 `.tyzw` / 真实 190 条回归通过。
+- v0.4.3 保存反馈 + 固定布局 E2E（无头 Chromium，夹具 4 条，**35/35 通过**）：1100×720 / 860×560 / 1024×600 下整页无滚动（`body overflow: hidden`、`docScrollH <= innerH`）、页脚与顶栏在视口内、侧栏与详情各自内部滚动；760×900 移动端回退整页滚动；导入后显示 `✓ 已自动保存 · HH:MM` 且三个状态位同步；自由笔记与来源备注输入时先显示 `保存中…` 再自动保存并保持输入焦点；点击「保存」/ `Ctrl+S` 变 `✓ 已保存 · HH:MM` 并弹出 toast、立即写入 `localStorage`；小节模板编辑同样触发保存状态；暗色模式无整页滚动；页面无报错。侧栏 E2E 68/68 回归通过。
+- v0.4.3 桌面窗口自适应：由 GitHub Actions `windows-latest` 编译 `src/lib.rs`（`current_monitor` / `primary_monitor` → `set_size` + `center`）验证，本机无 Rust 工具链未本地执行。
 - v0.3.0 Windows 桌面版构建（2026-12-27）：GitHub Actions `windows-latest` 工作流成功，产出 `Ziwei.Casepack_0.3.0_x64-setup.exe`（2,253,767 字节）、`Ziwei.Casepack_0.3.0_x64_en-US.msi`（3,182,592 字节）、`Ziwei-Casepack-v0.3.0-portable.exe`（8,907,776 字节），已随构建自动附加到 Release `v0.3.0`；CI 与 Pages 工作流均成功，Pages 线上资源更新为 `index-BgBkahxM.js`。桌面 exe 尚未在本机实际运行验证（本机下载链路慢且无 Rust 工具链）。
 - 跨项目联调：独立工具生成的命例包交给随缘测 `parseImportFile` 解析，得到 `format=suiyuan-casepack`、4 条草稿，备注、总结、标签、生辰字段完整；`formatVersion=2` 被 `newerFormatVersion` 拒绝；CSV 模板新增列解析正常。
 - 随缘测：`apps/web` `tsc --noEmit` 通过；`normalizeZiweiChartCase` 保留 1600 字备注、去除重复标签、旧记录无 `summary/tags` 仍可读取，导出 payload 包含新字段。
@@ -283,7 +320,7 @@ AAD    ：TYZW-CASEBOOK/1（UTF-8）
 3. **DES 密钥硬编码**（`56965747`）：文墨改版后可能无法解密；此时返回明确的「加密/解密失败」结构而不是崩溃，可改用随缘测 CSV 模板或反馈样本。
 4. **不写回 `.mlk`**：只做导入导出与档案整理，不生成 `.mlk`，避免写坏客户端命例库。
 5. **自定义分组**：`ta=8~14` 目前归入「其他」，分组配置行里的自定义名称只被提取到 `structure.groups`，暂不映射为随缘测分类。
-6. **桌面版**：开发机缺 Rust / MSVC 工具链，本机未执行 `dev` / `bundle`；Windows 安装包由 GitHub Actions `windows-latest` 构建并发布到 Release（见 §2.3），未做代码签名（SmartScreen 会提示未知发布者）。
+6. **桌面版**：开发机缺 Rust / MSVC 工具链，本机未执行 `dev` / `bundle`；Windows 安装包由 GitHub Actions `windows-latest` 构建并发布到 Release（见 §2.3），未做代码签名，首次运行会出现 SmartScreen 提示（操作步骤与原因见[为什么会出现 SmartScreen 提示](#为什么会出现-smartscreen-提示)）。
 7. 随缘测侧「分系统点评 `notes.bySystem`」暂未落库，只随命例包保留。
 8. **`.tyzw` 需要备份口令**：PBKDF2-HMAC-SHA256 600,000 次 + AES-256-GCM，口令丢失无法恢复；本工具不保存口令。PBKDF2 在浏览器 Worker 中约 0.3–1 秒完成。
 9. **`.tyzw` 仅支持 `TYZW-CASEBOOK/1`**：高版本头直接拒绝并提示；备份里的 `auto`、`zoneCountry`、`manualLon`、`dst`、`saveRecord` 不映射，保留在 `source.raw`；`dst=true` 只写提示（BirthProfile 无夏令时字段）；`timezone` 仅识别常见 UTC 偏移（-11 ~ +14，见 `timezoneLabelForOffset`），罕见偏移提示后按 `Asia/Shanghai` 保存（原值仍在 `source.raw`）。
