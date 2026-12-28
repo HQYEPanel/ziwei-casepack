@@ -40,6 +40,8 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build web (static, base ./)
+        env:
+          DEMO_SITE: '1'
         run: pnpm --filter @ziwei-casepack/web build
 
       - uses: actions/upload-pages-artifact@v3

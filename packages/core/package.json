@@ -1,6 +1,6 @@
 {
   "name": "@ziwei-casepack/core",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "description": "Local Wenmo Tianji .mlk and Taiyang Ziwei .tyzw parser and portable Ziwei case pack builder.",
   "license": "MIT",

@@ -46,6 +46,39 @@ const CATEGORY_IDS = new Set<string>(CHART_CATEGORIES.map((c) => c.id));
 /** Shown in the footer so users can tell which build they are running. */
 const BUILD_STAMP = `${TOOL_VERSION}${typeof __BUILD_TIME__ === 'string' && __BUILD_TIME__ ? ` · 构建 ${__BUILD_TIME__}` : ''}`;
 
+/** True only for the public GitHub Pages demo build (`DEMO_SITE=1`). */
+const DEMO_SITE = typeof __DEMO_SITE__ === 'boolean' ? __DEMO_SITE__ : false;
+
+/** Separate from the workspace key so clearing the workspace does not reset the notice. */
+const STORAGE_NOTICE_KEY = 'ziwei-casepack.storage-notice-dismissed.v1';
+
+function storageNoticeDismissed(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_NOTICE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setStorageNoticeDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) localStorage.setItem(STORAGE_NOTICE_KEY, '1');
+    else localStorage.removeItem(STORAGE_NOTICE_KEY);
+  } catch {
+    // Storage unavailable: the notice simply stays visible for this page view.
+  }
+}
+
+function storageNoticeTitle(): string {
+  return DEMO_SITE ? '在线演示站 · 数据只存在当前浏览器' : '数据只保存在本机（localStorage）';
+}
+
+function storageNoticeBody(): string {
+  return DEMO_SITE
+    ? '清理浏览器缓存、使用无痕窗口、换浏览器或换设备都会丢失，且没有云同步。请用「导出 ▾」保存命例包 / CSV / JSON / Markdown 备份。'
+    : '卸载应用、清理 WebView / 浏览器数据或换设备都会丢失，且没有云同步。请定期用「导出 ▾」保存备份。';
+}
+
 /** Chevron used by the group fold buttons (rotates via CSS when expanded). */
 const CHEVRON_SVG =
   '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -222,6 +255,10 @@ function render(): void {
         <button id="btn-clear" class="btn ghost" type="button" ${count === 0 ? 'disabled' : ''}>清空</button>
       </div>
     </header>
+    <div class="storage-banner" id="storage-banner" role="note"${storageNoticeDismissed() ? ' hidden' : ''}>
+      <span class="storage-banner-text"><b>${esc(storageNoticeTitle())}</b>：${esc(storageNoticeBody())}</span>
+      <button type="button" class="storage-banner-close" id="btn-storage-dismiss" aria-label="关闭数据保存提醒">知道了</button>
+    </div>
     ${
       state.message
         ? `<div class="banner ${state.message.kind}" role="status">
@@ -242,8 +279,9 @@ function render(): void {
       ${renderDetail()}
     </main>
     <footer class="footer">
-      <span>所有解析、加解密均在当前浏览器本地完成，文件不会离开本机。</span>
+      <span>本地解析、不上传、不云同步；数据只存在当前设备，请及时用「导出 ▾」保存备份。</span>
       <span class="footer-meta">
+        <button type="button" id="btn-storage-note" class="footer-link" title="重新显示数据保存提醒">数据保存说明</button>
         <span>命例包格式 <code>suiyuan-casepack v1</code></span>
         <span class="ver" title="页面版本号，用于确认是否为最新构建">v${esc(BUILD_STAMP)}</span>
       </span>
@@ -445,6 +483,9 @@ function renderDetail(): string {
           <div class="privacy-note">
             <b>隐私说明</b>：没有后端，没有网络请求；备份口令只用于当次解密，不会上传也不会保存。
           </div>
+          <div class="storage-note">
+            <b>数据保存</b>：编辑内容只保存在当前${DEMO_SITE ? '浏览器' : '设备'}本地，不会上传，也不会自动备份。清理浏览器缓存、无痕窗口或换设备后会丢失；请及时用「导出 ▾」保存备份。
+          </div>
           <button id="btn-pick-empty" class="btn primary">选择命例文件</button>
         </div>
       </section>`;
@@ -598,6 +639,17 @@ function bindEvents(): void {
   on('btn-export-md', 'click', runExport(exportMarkdown));
   on('btn-clear', 'click', clearAll);
 
+  on('btn-storage-dismiss', 'click', () => {
+    setStorageNoticeDismissed(true);
+    document.getElementById('storage-banner')?.setAttribute('hidden', '');
+  });
+  on('btn-storage-note', 'click', () => {
+    setStorageNoticeDismissed(false);
+    const notice = document.getElementById('storage-banner');
+    notice?.removeAttribute('hidden');
+    notice?.scrollIntoView({ block: 'nearest' });
+  });
+
   document.querySelector('[data-dismiss]')?.addEventListener('click', () => {
     state.message = null;
     render();
@@ -637,6 +689,36 @@ function selectCategory(chip: string): void {
   }
   persistNow();
   renderSidebarOnly({ resetScroll: true });
+}
+
+/**
+ * Click on a group row (category name or chevron):
+ * - folded -> unfold it and filter to that category (detail jumps to its first subject);
+ * - open -> fold it; if it is the active filter, also return to "all";
+ * - while searching, or filtering another category -> switch the filter and unfold it.
+ */
+function clickGroup(category: ChartCategory): void {
+  const searching = state.query.trim().length > 0;
+  const filtering = state.categoryFilter !== 'all';
+  if (searching || (filtering && state.categoryFilter !== category)) {
+    selectCategory(category);
+    return;
+  }
+  if (filtering) {
+    // The active category is open: fold it and go back to "all".
+    state.collapsed.add(category);
+    state.categoryFilter = 'all';
+    persistNow();
+    renderSidebarOnly({ resetScroll: true });
+    return;
+  }
+  if (state.collapsed.has(category)) {
+    selectCategory(category);
+    return;
+  }
+  state.collapsed.add(category);
+  persistNow();
+  renderSidebarOnly();
 }
 
 function scrollSidebarTop(): void {
@@ -700,18 +782,17 @@ function bindSidebar(): void {
 
   document.querySelectorAll<HTMLButtonElement>('[data-chip]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectCategory(btn.dataset.chip ?? 'all');
+      const chip = btn.dataset.chip ?? 'all';
+      if (chip === 'all') selectCategory('all');
+      else clickGroup(chip as ChartCategory);
     });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      // Fold/unfold only; filtering stays the job of the category name button.
-      const cat = btn.dataset.toggle as ChartCategory;
-      if (state.collapsed.has(cat)) state.collapsed.delete(cat);
-      else state.collapsed.add(cat);
-      persistNow();
-      renderSidebarOnly();
+      // Same action as clicking the category name: fold when open, unfold (+filter) when folded.
+      const cat = btn.dataset.toggle as ChartCategory | undefined;
+      if (cat) clickGroup(cat);
     });
   });
 
@@ -1105,7 +1186,7 @@ async function handleFiles(fileList: FileList | File[]): Promise<void> {
     state.batchSelected.clear();
     state.message = {
       kind: errors.length ? 'error' : 'ok',
-      text: `已解析 ${added} 条命主${warnings.length ? `，${warnings.length} 条提示` : ''}${errors.length ? `。失败：${errors.join('；')}` : '。'}`,
+      text: `已解析 ${added} 条命主${warnings.length ? `，${warnings.length} 条提示` : ''}${errors.length ? `。失败：${errors.join('；')}` : '。'}数据只保存在本机，请记得用「导出 ▾」保存备份。`,
     };
     persistNow();
   } else {
@@ -1137,7 +1218,7 @@ function exportPack(): void {
   downloadText(`随缘测命例包-${fileStamp()}.json`, casepackToJson(pack), 'application/json');
   setMessage(
     'ok',
-    `已导出「随缘测命例包」：${subjects.length} 条命主${pack.counts.needsReview ? `，其中 ${pack.counts.needsReview} 条待核验` : ''}。在随缘测命例库导入该文件即可。`,
+    `已导出「随缘测命例包」：${subjects.length} 条命主${pack.counts.needsReview ? `，其中 ${pack.counts.needsReview} 条待核验` : ''}。在随缘测命例库导入该文件即可。建议把备份文件另存到网盘或移动硬盘。`,
   );
 }
 
@@ -1145,7 +1226,7 @@ function exportCsv(): void {
   const subjects = requireSubjects();
   if (!subjects) return;
   downloadText(`命例-${fileStamp()}.csv`, subjectsToCsv(subjects), 'text/csv');
-  setMessage('ok', `已导出 CSV：${subjects.length} 条（UTF-8 带 BOM，可直接用 Excel / WPS 打开）。`);
+  setMessage('ok', `已导出 CSV：${subjects.length} 条（UTF-8 带 BOM，可直接用 Excel / WPS 打开）。建议把备份文件另存到网盘或移动硬盘。`);
 }
 
 function exportJson(): void {
@@ -1156,7 +1237,7 @@ function exportJson(): void {
     `${JSON.stringify(subjects, null, 2)}\n`,
     'application/json',
   );
-  setMessage('ok', `已导出 JSON：${subjects.length} 条（含完整论命笔记与原始字段）。`);
+  setMessage('ok', `已导出 JSON：${subjects.length} 条（含完整论命笔记与原始字段）。建议把备份文件另存到网盘或移动硬盘。`);
 }
 
 function exportMarkdown(): void {
@@ -1167,7 +1248,7 @@ function exportMarkdown(): void {
     subjectsToMarkdown(subjects, new Date().toISOString()),
     'text/markdown',
   );
-  setMessage('ok', `已导出 Markdown 命例档案：${subjects.length} 条。`);
+  setMessage('ok', `已导出 Markdown 命例档案：${subjects.length} 条。建议把备份文件另存到网盘或移动硬盘。`);
 }
 
 function clearAll(): void {
